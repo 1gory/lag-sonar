@@ -27,10 +27,11 @@ def _mono_attributed(text: str) -> NSAttributedString:
     return NSAttributedString.alloc().initWithString_attributes_(text, attrs)
 
 
-def build(verdict: Verdict, target, *, version: str = "") -> NSMenu:
-    """Собрать меню для вердикта.
+def build(verdict: Verdict, target, *, version: str = "", service_key: str) -> NSMenu:
+    """Собрать меню для вердикта одного сервиса.
 
     `target` — объект, у которого есть методы `refresh:`, `copyReport:` и `quit:`.
+    `copyReport:` узнаёт, чей отчёт копировать, по `representedObject` пункта.
     """
     menu = NSMenu.alloc().init()
     menu.setAutoenablesItems_(False)
@@ -62,6 +63,7 @@ def build(verdict: Verdict, target, *, version: str = "") -> NSMenu:
         "Скопировать отчёт", "copyReport:", "c"
     )
     copy_item.setTarget_(target)
+    copy_item.setRepresentedObject_(service_key)
     menu.addItem_(copy_item)
 
     menu.addItem_(NSMenuItem.separatorItem())
