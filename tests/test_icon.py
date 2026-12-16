@@ -89,3 +89,10 @@ def test_split_halves_keep_their_side():
     assert icon.render_png(RingState.OK, CoreState.OK, CoreState.DOWN, scale=4) != icon.render_png(
         RingState.OK, CoreState.DOWN, CoreState.OK, scale=4
     )
+
+
+def test_incident_half_differs_from_down_half():
+    """Авария у Anthropic видна на самом значке, а не только в меню."""
+    assert icon.render_png(RingState.OK, CoreState.INCIDENT, CoreState.OK, scale=4) != icon.render_png(
+        RingState.OK, CoreState.DOWN, CoreState.OK, scale=4
+    )

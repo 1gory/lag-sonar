@@ -156,6 +156,15 @@ def _draw_half(state: CoreState, left: bool) -> None:
         path = NSBezierPath.bezierPathWithOvalInRect_(NSMakeRect(CENTER - r, CENTER - r, r * 2, r * 2))
         path.setLineWidth_(1.2)
         path.stroke()
+    elif state is CoreState.INCIDENT:
+        # «!» в своей половине: красный полукруг не отличить от «не отвечает».
+        cx = CENTER - SPLIT_RADIUS / 2 if left else CENTER + SPLIT_RADIUS / 2
+        NSBezierPath.bezierPathWithRect_(
+            NSMakeRect(cx - 0.9, CENTER - 0.9, 1.8, SPLIT_RADIUS + 0.9)
+        ).fill()
+        NSBezierPath.bezierPathWithOvalInRect_(
+            NSMakeRect(cx - 1.0, CENTER - SPLIT_RADIUS, 2.0, 2.0)
+        ).fill()
     else:
         r = SPLIT_RADIUS
         NSBezierPath.bezierPathWithOvalInRect_(NSMakeRect(CENTER - r, CENTER - r, r * 2, r * 2)).fill()
