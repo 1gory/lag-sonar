@@ -48,8 +48,7 @@ def render(verdict: Verdict, service: Service = config.SERVICES[0], color: bool 
     core_text = core_text.format(label=service.label, vendor=service.vendor)
 
     lines = [
-        f"{paint(ring_color, '◎')} {paint(BOLD, service.letter)} "
-        f"{paint(BOLD, verdict.headline or 'Всё работает')}",
+        f"{paint(ring_color, '◎')} {paint(BOLD, verdict.headline or 'Всё работает')}",
         f"  {paint(ring_color, ring_text)} · {paint(core_color, core_text)}",
         "",
     ]

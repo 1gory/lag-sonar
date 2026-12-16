@@ -15,7 +15,7 @@ from AppKit import (
 )
 from Foundation import NSMutableDictionary
 
-from .model import Verdict
+from .model import DetailRow, Verdict
 
 MARK = {True: "✓", False: "✕", None: "·"}
 
@@ -27,24 +27,37 @@ def _mono_attributed(text: str) -> NSAttributedString:
     return NSAttributedString.alloc().initWithString_attributes_(text, attrs)
 
 
-def build(verdict: Verdict, target, *, version: str = "", service_key: str) -> NSMenu:
-    """Собрать меню для вердикта одного сервиса.
+def headlines(verdicts: list[Verdict]) -> list[str]:
+    """Заголовки всех сервисов без повторов: при сломанной сети они совпадают."""
+    return list(dict.fromkeys(v.headline or "Всё работает" for v in verdicts))
+
+
+def _rows(verdicts: list[Verdict]) -> list[DetailRow]:
+    """Строки всех сервисов; сетевые у них общие и попадают один раз."""
+    rows: dict[str, DetailRow] = {}
+    for verdict in verdicts:
+        for row in verdict.details:
+            rows.setdefault(row.label, row)
+    return list(rows.values())
+
+
+def build(verdicts: list[Verdict], target, *, version: str = "") -> NSMenu:
+    """Собрать меню по вердиктам всех сервисов.
 
     `target` — объект, у которого есть методы `refresh:`, `copyReport:` и `quit:`.
-    `copyReport:` узнаёт, чей отчёт копировать, по `representedObject` пункта.
     """
     menu = NSMenu.alloc().init()
     menu.setAutoenablesItems_(False)
 
-    headline = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(
-        verdict.headline or "Всё работает", None, ""
-    )
-    headline.setEnabled_(False)
-    menu.addItem_(headline)
+    for text in headlines(verdicts):
+        headline = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(text, None, "")
+        headline.setEnabled_(False)
+        menu.addItem_(headline)
     menu.addItem_(NSMenuItem.separatorItem())
 
-    width = max((len(row.label) for row in verdict.details), default=0)
-    for row in verdict.details:
+    rows = _rows(verdicts)
+    width = max((len(row.label) for row in rows), default=0)
+    for row in rows:
         title = f"{MARK[row.ok]}  {row.label.ljust(width)}   {row.value}"
         item = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, None, "")
         item.setAttributedTitle_(_mono_attributed(title))
@@ -63,7 +76,6 @@ def build(verdict: Verdict, target, *, version: str = "", service_key: str) -> N
         "Скопировать отчёт", "copyReport:", "c"
     )
     copy_item.setTarget_(target)
-    copy_item.setRepresentedObject_(service_key)
     menu.addItem_(copy_item)
 
     menu.addItem_(NSMenuItem.separatorItem())
@@ -77,10 +89,11 @@ def build(verdict: Verdict, target, *, version: str = "", service_key: str) -> N
     return menu
 
 
-def report_text(verdict: Verdict) -> str:
+def report_text(verdicts: list[Verdict]) -> str:
     """Тот же расклад простым текстом — чтобы вставить в переписку."""
-    lines = [verdict.headline or "Всё работает", ""]
-    width = max((len(row.label) for row in verdict.details), default=0)
-    for row in verdict.details:
+    lines = [*headlines(verdicts), ""]
+    rows = _rows(verdicts)
+    width = max((len(row.label) for row in rows), default=0)
+    for row in rows:
         lines.append(f"{MARK[row.ok]} {row.label.ljust(width)}  {row.value}")
     return "\n".join(lines)

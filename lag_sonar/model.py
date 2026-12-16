@@ -39,7 +39,6 @@ class Service:
 
     key: str
     label: str
-    letter: str  # подпись у значка: порядок значков в строке меню macOS не держит
     vendor: str
     host: str
     path: str

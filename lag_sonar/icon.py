@@ -1,7 +1,11 @@
 """Отрисовка иконки menu bar.
 
-Кольцо кодирует состояние сети, ядро — состояние Claude. Цвет всегда продублирован
-формой: иконка размером 18×18 pt лежит на произвольном фоне (обои просвечивают
+Кольцо кодирует состояние сети, ядро — состояние ИИ-сервисов. Пока оба сервиса
+в одном состоянии, ядро — одна фигура. Разошлись — ядро делится пополам: слева
+Claude, справа Antigravity, каждая половина своего цвета (на половинку фигура
+не влезает: проба показала, что половина креста читается как «K»).
+
+Цвет одиночной фигуры продублирован формой: иконка размером 18×18 pt лежит на произвольном фоне (обои просвечивают
 сквозь панель), и полагаться на один оттенок ненадёжно.
 
 Модуль ничего не знает о сети: на вход — пара состояний, на выход — NSImage.
@@ -15,6 +19,7 @@ from AppKit import (
     NSBezierPath,
     NSColor,
     NSCompositingOperationSourceOver,
+    NSGraphicsContext,
     NSImage,
     NSMakeRect,
 )
@@ -29,6 +34,10 @@ RING_WIDTH = 2.4
 RING_RADIUS = RING_OUTER - RING_WIDTH / 2.0
 
 CORE_RADIUS = 3.1
+
+# Половинки крупнее одиночной фигуры: у них есть только цвет, и он должен читаться.
+SPLIT_RADIUS = 4.0
+SPLIT_GAP = 1.2
 
 
 def _color(red: float, green: float, blue: float, alpha: float = 1.0):
@@ -137,14 +146,34 @@ def _draw_core(state: CoreState) -> None:
         ).fill()
 
 
-def _draw(ring: RingState, core: CoreState) -> None:
+def _draw_half(state: CoreState, left: bool) -> None:
+    x = 0.0 if left else CENTER + SPLIT_GAP / 2
+    NSGraphicsContext.saveGraphicsState()
+    NSBezierPath.bezierPathWithRect_(NSMakeRect(x, 0, CENTER - SPLIT_GAP / 2, SIZE)).addClip()
+    CORE_COLORS[state].set()
+    if state is CoreState.UNKNOWN:
+        r = SPLIT_RADIUS - 0.6
+        path = NSBezierPath.bezierPathWithOvalInRect_(NSMakeRect(CENTER - r, CENTER - r, r * 2, r * 2))
+        path.setLineWidth_(1.2)
+        path.stroke()
+    else:
+        r = SPLIT_RADIUS
+        NSBezierPath.bezierPathWithOvalInRect_(NSMakeRect(CENTER - r, CENTER - r, r * 2, r * 2)).fill()
+    NSGraphicsContext.restoreGraphicsState()
+
+
+def _draw(ring: RingState, core: CoreState, second: CoreState | None = None) -> None:
     RING_COLORS[ring].set()
     _ring_path(ring).stroke()
-    _draw_core(core)
+    if second is None or second is core:
+        _draw_core(core)
+    else:
+        _draw_half(core, left=True)
+        _draw_half(second, left=False)
 
 
-def render(ring: RingState, core: CoreState) -> NSImage:
-    """Собрать иконку для пары состояний.
+def render(ring: RingState, core: CoreState, second: CoreState | None = None) -> NSImage:
+    """Собрать иконку: состояние сети и ядро — одно (`core`) или два сервиса (`core`, `second`).
 
     Рисование идёт через drawing handler: система сама перерисует изображение
     под нужный масштаб при переезде на другой монитор.
@@ -153,12 +182,14 @@ def render(ring: RingState, core: CoreState) -> NSImage:
     image.setTemplate_(False)
 
     image.lockFocus()
-    _draw(ring, core)
+    _draw(ring, core, second)
     image.unlockFocus()
     return image
 
 
-def render_png(ring: RingState, core: CoreState, scale: int = 8) -> bytes:
+def render_png(
+    ring: RingState, core: CoreState, second: CoreState | None = None, scale: int = 8
+) -> bytes:
     """Крупный PNG для проверки глазами. В приложении не используется."""
     from AppKit import (
         NSAffineTransform,
@@ -181,7 +212,7 @@ def render_png(ring: RingState, core: CoreState, scale: int = 8) -> bytes:
     transform.scaleBy_(scale)
     transform.concat()
 
-    _draw(ring, core)
+    _draw(ring, core, second)
 
     NSGraphicsContext.restoreGraphicsState()
     return bytes(rep.representationUsingType_properties_(NSPNGFileType, None))

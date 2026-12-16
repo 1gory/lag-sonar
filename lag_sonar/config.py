@@ -55,12 +55,12 @@ CONNECTIVITY_TARGETS: tuple[tuple[str, str], ...] = (
 # поэтому по нему же судим о блокировке остальных.
 SERVICES: tuple[Service, ...] = (
     Service(
-        "claude", "Claude", "C", "Anthropic", "api.anthropic.com", "/v1/models",
+        "claude", "Claude", "Anthropic", "api.anthropic.com", "/v1/models",
         status_url="https://status.anthropic.com/api/v2/status.json",
     ),
     # Antigravity (agy): и Gemini, и Claude Opus в нём идут через этот хост.
     Service(
-        "antigravity", "Antigravity", "G", "Google",
+        "antigravity", "Antigravity", "Google",
         "daily-cloudcode-pa.googleapis.com", "/v1internal:loadCodeAssist",
         method="POST",
     ),

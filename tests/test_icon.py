@@ -65,3 +65,27 @@ def test_core_states_differ_visually():
         core: icon.render_png(RingState.OK, core, scale=4) for core in CoreState
     }
     assert len(set(renders.values())) == len(CoreState)
+
+
+# --- одно ядро на два сервиса -----------------------------------------------
+
+
+def test_equal_services_draw_the_familiar_single_shape():
+    """Пока оба сервиса в одном состоянии, значок не отличается от прежнего."""
+    for core in CoreState:
+        assert icon.render_png(RingState.OK, core, core, scale=4) == icon.render_png(
+            RingState.OK, core, scale=4
+        )
+
+
+def test_differing_services_split_the_core():
+    split = icon.render_png(RingState.OK, CoreState.OK, CoreState.DOWN, scale=4)
+    assert split != icon.render_png(RingState.OK, CoreState.OK, scale=4)
+    assert split != icon.render_png(RingState.OK, CoreState.DOWN, scale=4)
+
+
+def test_split_halves_keep_their_side():
+    """Слева Claude, справа Antigravity: поменять местами — другая картинка."""
+    assert icon.render_png(RingState.OK, CoreState.OK, CoreState.DOWN, scale=4) != icon.render_png(
+        RingState.OK, CoreState.DOWN, CoreState.OK, scale=4
+    )

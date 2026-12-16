@@ -1,6 +1,7 @@
-"""Приложение menu bar: значки, таймер и склейка всего остального.
+"""Приложение menu bar: значок, таймер и склейка всего остального.
 
-Значков по одному на сервис (`config.SERVICES`), кольцо сети у них общее.
+Значок один на все сервисы (`config.SERVICES`): кольцо — сеть, ядро делится
+пополам, когда сервисы в разных состояниях.
 
 Единственное место, где живёт состояние UI. Правило: в главном потоке не
 выполняется ни одной сетевой операции — иначе панель меню подвисает на время
@@ -18,7 +19,6 @@ import objc
 from AppKit import (
     NSApplication,
     NSApplicationActivationPolicyAccessory,
-    NSImageLeft,
     NSPasteboard,
     NSPasteboardTypeString,
     NSStatusBar,
@@ -53,7 +53,7 @@ def _layers(verdict) -> str:
 
 
 class LagSonarController(NSObject):
-    """Контроллер значков в menu bar: по одному на сервис, цикл измерения общий."""
+    """Контроллер значка в menu bar."""
 
     def initWithMonitor_(self, monitor):
         self = objc.super(LagSonarController, self).init()
@@ -65,17 +65,10 @@ class LagSonarController(NSObject):
         self._timer = None
         self._busy = False
 
-        self._status_items = {}
-        for service in config.SERVICES:
-            item = NSStatusBar.systemStatusBar().statusItemWithLength_(
-                NSVariableStatusItemLength
-            )
-            # Буква обязательна: два одинаковых кружка не различить,
-            # а порядок значков в строке меню macOS может менять.
-            item.button().setTitle_(service.letter)
-            item.button().setImagePosition_(NSImageLeft)
-            self._status_items[service.key] = item
-            self._show(service, UNMEASURED)
+        self._status_item = NSStatusBar.systemStatusBar().statusItemWithLength_(
+            NSVariableStatusItemLength
+        )
+        self._show()
 
         NSWorkspace.sharedWorkspace().notificationCenter().addObserver_selector_name_object_(
             self, "wakeFromSleep:", "NSWorkspaceDidWakeNotification", None
@@ -105,7 +98,7 @@ class LagSonarController(NSObject):
 
     @objc.python_method
     def _apply(self, verdicts) -> None:
-        """Обновить значки и меню. Вызывается только в главном потоке."""
+        """Обновить значок и меню. Вызывается только в главном потоке."""
         self._busy = False
         for service in config.SERVICES:
             verdict = verdicts.get(service.key, UNMEASURED)
@@ -127,10 +120,10 @@ class LagSonarController(NSObject):
                     verdict.headline,
                     _layers(verdict),
                 )
-            try:
-                self._show(service, verdict)
-            except Exception as exc:  # noqa: BLE001
-                log.exception("не удалось обновить значок %s: %r", service.key, exc)
+        try:
+            self._show()
+        except Exception as exc:  # noqa: BLE001
+            log.exception("не удалось обновить значок: %r", exc)
         self._schedule(self._monitor.interval)
 
     @objc.python_method
@@ -142,13 +135,17 @@ class LagSonarController(NSObject):
         )
 
     @objc.python_method
-    def _show(self, service, verdict) -> None:
-        item = self._status_items[service.key]
-        item.button().setImage_(icon.render(verdict.ring, verdict.core))
-        item.button().setToolTip_(f"{service.label}: {verdict.headline or 'Всё работает'}")
-        item.setMenu_(
-            menu_module.build(verdict, self, version=__version__, service_key=service.key)
+    def _show(self) -> None:
+        # Сервисов ровно два: Claude — левая половина ядра, Antigravity — правая.
+        claude, antigravity = (self._verdicts[s.key] for s in config.SERVICES)
+        # Кольцо считается по общим сетевым пробам; гистерезис у сервисов свой,
+        # и на один цикл кольца могут разойтись — берём кольцо Claude.
+        self._status_item.button().setImage_(
+            icon.render(claude.ring, claude.core, antigravity.core)
         )
+        verdicts = list(self._verdicts.values())
+        self._status_item.button().setToolTip_("\n".join(menu_module.headlines(verdicts)))
+        self._status_item.setMenu_(menu_module.build(verdicts, self, version=__version__))
 
     # --- действия -----------------------------------------------------------
 
@@ -163,11 +160,12 @@ class LagSonarController(NSObject):
     def refresh_(self, _sender) -> None:
         self._start_cycle()
 
-    def copyReport_(self, sender) -> None:
-        verdict = self._verdicts.get(sender.representedObject(), UNMEASURED)
+    def copyReport_(self, _sender) -> None:
         pasteboard = NSPasteboard.generalPasteboard()
         pasteboard.clearContents()
-        pasteboard.setString_forType_(menu_module.report_text(verdict), NSPasteboardTypeString)
+        pasteboard.setString_forType_(
+            menu_module.report_text(list(self._verdicts.values())), NSPasteboardTypeString
+        )
 
     def quit_(self, _sender) -> None:
         NSApplication.sharedApplication().terminate_(self)
