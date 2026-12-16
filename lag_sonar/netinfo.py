@@ -1,10 +1,10 @@
 """Снимок сетевой топологии машины.
 
-Только факты: какой интерфейс физический, какой у него адрес, куда ведёт
-маршрут по умолчанию и поднят ли VPN. Никаких выводов — их делает `diagnosis`.
+Только факты: какой интерфейс физический, какой у него адрес, куда уходит
+проверочный трафик и поднят ли VPN. Никаких выводов — их делает `diagnosis`.
 
 Список интерфейсов берётся через `getifaddrs`, чтобы не платить за запуск
-процесса на каждом цикле. Маршрут по умолчанию и имя VPN читаются утилитами
+процесса на каждом цикле. Маршрут проверочного трафика и имя VPN читаются утилитами
 `route` и `scutil` с кэшированием: они меняются редко.
 """
 
@@ -146,7 +146,7 @@ def pick_physical(
 
 
 def parse_route_default(text: str) -> tuple[str | None, str | None]:
-    """Разобрать вывод `route -n get default` → (интерфейс, шлюз).
+    """Разобрать вывод `route -n get <адрес|default>` → (интерфейс, шлюз).
 
     При маршруте через туннель строки `gateway` нет — это нормально
     и означает point-to-point.
@@ -196,12 +196,19 @@ _route_cache: tuple[float, tuple[str | None, str | None]] | None = None
 _vpn_cache: tuple[float, str | None] | None = None
 
 
-def _default_route() -> tuple[str | None, str | None]:
+def _egress_route() -> tuple[str | None, str | None]:
+    """Куда уходит проверочный трафик: (интерфейс, шлюз).
+
+    Смотрим маршрут к первой проверочной цели, а не `default`: VPN вроде
+    wg-quick и OpenVPN заворачивают трафик маршрутами 0/1 + 128/1 и оставляют
+    маршрут по умолчанию на Wi-Fi.
+    """
     global _route_cache
     now = time.monotonic()
     if _route_cache and now - _route_cache[0] < _ROUTE_TTL:
         return _route_cache[1]
-    parsed = parse_route_default(_run(["/sbin/route", "-n", "get", "default"]))
+    target = config.CONNECTIVITY_TARGETS[0][0]
+    parsed = parse_route_default(_run(["/sbin/route", "-n", "get", target]))
     _route_cache = (now, parsed)
     return parsed
 
@@ -217,7 +224,7 @@ def _vpn_name() -> str | None:
 
 
 def _gateway_for(iface: str) -> str | None:
-    """Шлюз конкретного интерфейса — нужен, когда маршрут по умолчанию в туннеле."""
+    """Шлюз конкретного интерфейса — нужен, когда проверочный трафик уходит в туннель."""
     _, gw = parse_route_default(
         _run(["/sbin/route", "-n", "get", "-ifscope", iface, "default"])
     )
@@ -226,7 +233,7 @@ def _gateway_for(iface: str) -> str | None:
 
 def snapshot() -> Topology:
     """Собрать текущее состояние подключения."""
-    default_iface, default_gw = _default_route()
+    default_iface, default_gw = _egress_route()
     interfaces = list_ipv4_interfaces()
     phys = pick_physical(interfaces, default_iface)
 

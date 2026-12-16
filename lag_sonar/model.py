@@ -66,6 +66,7 @@ class Topology:
     phys_iface: str | None = None
     phys_ip: str | None = None
     gateway: str | None = None
+    # Интерфейс, куда уходит проверочный трафик (имя поля историческое).
     default_iface: str | None = None
     vpn_active: bool = False
     vpn_name: str | None = None
