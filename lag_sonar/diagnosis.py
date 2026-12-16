@@ -51,7 +51,8 @@ def _ring_state(probes: dict[str, Probe], topo: Topology) -> RingState:
     if not direct_ok and not (tunnel_relevant and tunnel_ok):
         return RingState.ISP_DOWN
 
-    # Провайдер жив, а туннель молчит: виноват именно VPN.
+    # Напрямую сеть жива, а туннель молчит. Обе дорожки идут через роутер,
+    # поэтому здесь виноват либо VPN, либо роутер: по пробам их не различить.
     if tunnel_relevant and not tunnel_ok:
         return RingState.VPN_DOWN
 
@@ -121,7 +122,7 @@ def _ring_headline(ring: RingState, probes: dict[str, Probe], topo: Topology) ->
         return "Сеть не работает: провайдер не пропускает трафик"
     if ring is RingState.VPN_DOWN:
         name = topo.vpn_name or "VPN"
-        return f"Интернет есть, но {name} не пропускает трафик"
+        return f"Интернет напрямую есть, а через {name} не проходит: причина в VPN или в роутере"
     if ring is RingState.DNS_DOWN:
         return "Связь есть, но DNS не резолвит имена"
     return ""

@@ -20,7 +20,7 @@ BOLD = "\033[1m"
 RING_LABEL = {
     RingState.OK: ("\033[32m", "сеть в порядке"),
     RingState.DNS_DOWN: ("\033[33m", "DNS не резолвит"),
-    RingState.VPN_DOWN: ("\033[35m", "VPN не пропускает"),
+    RingState.VPN_DOWN: ("\033[35m", "VPN или роутер не пропускает"),
     RingState.ISP_DOWN: ("\033[31m", "сеть не работает"),
     RingState.NO_LINK: ("\033[90m", "нет линка"),
     RingState.UNKNOWN: ("\033[90m", "неизвестно"),
