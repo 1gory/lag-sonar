@@ -35,7 +35,7 @@ UNMEASURED = Verdict(
 )
 
 
-def collect(topo: Topology, need_claude: bool, need_status: bool) -> dict[str, Probe]:
+def collect(topo: Topology, need_api: bool, need_status: bool) -> dict[str, Probe]:
     """Запустить пробы параллельно.
 
     Каждая проба уходит в свой поток: суммарное время цикла определяется самой
@@ -48,10 +48,11 @@ def collect(topo: Topology, need_claude: bool, need_status: bool) -> dict[str, P
         "tunnel": lambda: probe_module.probe_tunnel(topo),
         "dns": probe_module.probe_dns,
     }
-    if need_claude:
-        tasks["claude_api"] = lambda: probe_module.probe_service_api(config.SERVICES[0])
-    if need_status:
-        tasks["claude_status"] = lambda: probe_module.probe_service_status(config.SERVICES[0])
+    for service in config.SERVICES:
+        if need_api:
+            tasks[service.api_probe] = lambda s=service: probe_module.probe_service_api(s)
+        if need_status and service.status_url:
+            tasks[service.status_probe] = lambda s=service: probe_module.probe_service_status(s)
 
     results: dict[str, Probe] = {}
     with ThreadPoolExecutor(max_workers=len(tasks), thread_name_prefix="probe") as pool:
@@ -84,43 +85,42 @@ class Monitor:
 
         self._cache: dict[str, Probe] = {}
         self._cache_time: dict[str, float] = {}
-        self._last_claude: float | None = None
+        self._last_api: float | None = None
         self._last_status: float | None = None
 
         self._topology: Topology | None = None
-        self._published: Verdict | None = None
-        self._pending: tuple[RingState, CoreState] | None = None
-        self._pending_count = 0
+        # Гистерезис у каждого значка свой — по ключу сервиса.
+        self._published: dict[str, Verdict] = {}
+        self._pending: dict[str, tuple[RingState, CoreState]] = {}
+        self._pending_count: dict[str, int] = {}
 
     # --- расписание ---------------------------------------------------------
 
     @property
+    def _degraded(self) -> bool:
+        """Хоть один значок не в норме."""
+        return any(
+            v.ring in DEGRADED_RINGS or v.core in DEGRADED_CORES
+            for v in self._published.values()
+        )
+
+    @property
     def interval(self) -> float:
         """Через сколько секунд имеет смысл повторить цикл."""
-        if self._published is None:
-            return config.NETWORK_INTERVAL_OK
-        degraded = (
-            self._published.ring in DEGRADED_RINGS
-            or self._published.core in DEGRADED_CORES
-        )
         return (
-            config.NETWORK_INTERVAL_DEGRADED if degraded else config.NETWORK_INTERVAL_OK
+            config.NETWORK_INTERVAL_DEGRADED if self._degraded else config.NETWORK_INTERVAL_OK
         )
 
     def _due(self, last: float | None, ok_period: float, degraded_period: float) -> bool:
         if last is None:
             return True
-        degraded = self._published is not None and (
-            self._published.ring in DEGRADED_RINGS
-            or self._published.core in DEGRADED_CORES
-        )
-        period = degraded_period if degraded else ok_period
+        period = degraded_period if self._degraded else ok_period
         return self._clock() - last >= period
 
     # --- цикл ---------------------------------------------------------------
 
-    def tick(self) -> Verdict:
-        """Один цикл измерения. Возвращает вердикт, который следует показать."""
+    def tick(self) -> dict[str, Verdict]:
+        """Один цикл измерения. Возвращает вердикт на каждый сервис по его ключу."""
         try:
             topo = self._snapshot()
         except Exception as exc:  # noqa: BLE001
@@ -132,33 +132,35 @@ class Monitor:
             self._reset_hysteresis()
             self._cache.clear()
             self._cache_time.clear()
-            self._last_claude = None
+            self._last_api = None
             self._last_status = None
         self._topology = topo
 
-        need_claude = self._due(
-            self._last_claude, config.CLAUDE_INTERVAL_OK, config.CLAUDE_INTERVAL_DEGRADED
+        need_api = self._due(
+            self._last_api, config.CLAUDE_INTERVAL_OK, config.CLAUDE_INTERVAL_DEGRADED
         )
         need_status = self._due(self._last_status, config.STATUS_INTERVAL, config.STATUS_INTERVAL)
 
         try:
-            fresh = self._collect(topo, need_claude, need_status)
+            fresh = self._collect(topo, need_api, need_status)
         except Exception as exc:  # noqa: BLE001
             # Несостоявшееся измерение — не то же самое, что измеренная поломка.
             # Показывать «сети нет» на основании отсутствия данных нельзя.
             log.warning("сбор проб упал: %r", exc)
-            return self._published or UNMEASURED
+            return {
+                s.key: self._published.get(s.key, UNMEASURED) for s in config.SERVICES
+            }
 
         now = self._clock()
-        if "claude_api" in fresh:
-            self._last_claude = now
-        if "claude_status" in fresh:
+        if any(s.api_probe in fresh for s in config.SERVICES):
+            self._last_api = now
+        if any(s.status_probe in fresh for s in config.SERVICES):
             self._last_status = now
 
         # Кэшируем только редкие пробы: сетевые всегда свежие.
-        for name in ("claude_api", "claude_status"):
-            if name in fresh:
-                self._cache[name] = fresh[name]
+        for name, probe in fresh.items():
+            if name.endswith(("_api", "_status")):
+                self._cache[name] = probe
                 self._cache_time[name] = now
 
         merged: dict[str, Probe] = {}
@@ -169,17 +171,18 @@ class Monitor:
             merged[name] = replace(probe, extra={**probe.extra, "age_s": age})
         merged.update(fresh)
 
-        verdict = diagnose(merged, topo)
-        return self._publish(verdict)
+        return {
+            s.key: self._publish(s.key, diagnose(merged, topo, s)) for s in config.SERVICES
+        }
 
     # --- гистерезис ---------------------------------------------------------
 
     def _reset_hysteresis(self) -> None:
-        self._pending = None
-        self._pending_count = 0
-        self._published = None
+        self._pending.clear()
+        self._pending_count.clear()
+        self._published.clear()
 
-    def _publish(self, verdict: Verdict) -> Verdict:
+    def _publish(self, key: str, verdict: Verdict) -> Verdict:
         """Пропустить вердикт через гистерезис.
 
         Смена показанного состояния требует подтверждения, иначе на канале
@@ -187,29 +190,28 @@ class Monitor:
         Исключение — пропавший линк: этот факт достоверен сразу.
         """
         shape = (verdict.ring, verdict.core)
+        published = self._published.get(key)
 
-        if self._published is None or verdict.ring is RingState.NO_LINK:
-            self._published = verdict
-            self._pending = None
-            self._pending_count = 0
-            return verdict
-
-        if shape == (self._published.ring, self._published.core):
+        if (
+            published is None
+            or verdict.ring is RingState.NO_LINK
             # Подтверждение текущего состояния: обновляем цифры в меню.
-            self._published = verdict
-            self._pending = None
-            self._pending_count = 0
-            return verdict
+            or shape == (published.ring, published.core)
+        ):
+            return self._accept(key, verdict)
 
-        if shape == self._pending:
-            self._pending_count += 1
+        if shape == self._pending.get(key):
+            self._pending_count[key] += 1
         else:
-            self._pending = shape
-            self._pending_count = 1
+            self._pending[key] = shape
+            self._pending_count[key] = 1
 
-        if self._pending_count >= config.HYSTERESIS:
-            self._published = verdict
-            self._pending = None
-            self._pending_count = 0
+        if self._pending_count[key] >= config.HYSTERESIS:
+            return self._accept(key, verdict)
+        return published
 
-        return self._published
+    def _accept(self, key: str, verdict: Verdict) -> Verdict:
+        self._published[key] = verdict
+        self._pending.pop(key, None)
+        self._pending_count.pop(key, None)
+        return verdict
