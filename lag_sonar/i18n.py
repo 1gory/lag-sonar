@@ -98,4 +98,19 @@ EN: dict[str, str] = {
     "VPN выключен": "VPN is off",
     "доступ заблокирован": "access blocked",
     "сбой пробы": "probe crashed",
+    # CLI
+    "сеть в порядке": "network is fine",
+    "DNS не резолвит": "DNS does not resolve",
+    "VPN или роутер не пропускает": "VPN or router blocks traffic",
+    "сеть не работает": "network is down",
+    "нет линка": "no link",
+    "неизвестно": "unknown",
+    "{label} отвечает": "{label} answers",
+    "{label} тормозит": "{label} is slow",
+    "{label} заблокирован": "{label} is blocked",
+    "{label} не отвечает": "{label} is not answering",
+    "авария у {vendor}": "{vendor} incident",
+    "{label} — неизвестно": "{label}: unknown",
+    "цикл {cycle} с · следующий через {wait} с · Ctrl+C для выхода":
+        "cycle {cycle} s · next in {wait} s · Ctrl+C to quit",
 }

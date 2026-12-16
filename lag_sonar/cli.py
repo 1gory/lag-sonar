@@ -10,7 +10,8 @@ import argparse
 import sys
 import time
 
-from . import config
+from . import config, i18n
+from .i18n import tr
 from .model import CoreState, RingState, Service, Verdict
 from .runner import Monitor
 
@@ -45,10 +46,11 @@ def render(verdict: Verdict, service: Service = config.SERVICES[0], color: bool 
 
     ring_color, ring_text = RING_LABEL[verdict.ring]
     core_color, core_text = CORE_LABEL[verdict.core]
-    core_text = core_text.format(label=service.label, vendor=service.vendor)
+    ring_text = tr(ring_text)
+    core_text = tr(core_text).format(label=service.label, vendor=service.vendor)
 
     lines = [
-        f"{paint(ring_color, '◎')} {paint(BOLD, verdict.headline or 'Всё работает')}",
+        f"{paint(ring_color, '◎')} {paint(BOLD, tr(verdict.headline or 'Всё работает'))}",
         f"  {paint(ring_color, ring_text)} · {paint(core_color, core_text)}",
         "",
     ]
@@ -69,7 +71,11 @@ def main(argv: list[str] | None = None) -> int:
         help="повторять опрос, пока не прервут (Ctrl+C)",
     )
     parser.add_argument("--no-color", action="store_true", help="без ANSI-цветов")
+    parser.add_argument(
+        "--lang", choices=i18n.LANGS, help="язык вывода / output language (по умолчанию — язык macOS)"
+    )
     args = parser.parse_args(argv)
+    i18n.set_lang(args.lang or i18n.system_lang())
 
     monitor = Monitor()
     try:
@@ -83,8 +89,10 @@ def main(argv: list[str] | None = None) -> int:
             ))
             if not args.watch:
                 return 0 if all(v.all_good for v in verdicts.values()) else 1
-            print(f"\n{DIM}цикл {time.monotonic() - started:.1f} с · "
-                  f"следующий через {monitor.interval:.0f} с · Ctrl+C для выхода{RESET}")
+            footer = tr("цикл {cycle} с · следующий через {wait} с · Ctrl+C для выхода").format(
+                cycle=f"{time.monotonic() - started:.1f}", wait=f"{monitor.interval:.0f}"
+            )
+            print(f"\n{DIM}{footer}{RESET}")
             time.sleep(monitor.interval)
     except KeyboardInterrupt:
         return 130

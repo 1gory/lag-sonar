@@ -94,14 +94,37 @@ SCENARIOS = {
 }
 
 
+def _as_probed_in_english(probe_set):
+    """Пробы создаются сетевым слоем на текущем языке — переводим их детали так же."""
+    return {k: Probe(p.name, p.ok, p.latency_ms, tr(p.detail), p.skipped, p.extra) for k, p in probe_set.items()}
+
+
 @pytest.mark.parametrize("name", SCENARIOS)
 def test_english_verdicts_have_no_cyrillic(name):
     from lag_sonar.menu import report_text
 
     set_lang("en")
     probe_set, topo = SCENARIOS[name]
-    # Пробы создаются сетевым слоем на текущем языке — переводим их детали так же.
-    probe_set = {k: Probe(p.name, p.ok, p.latency_ms, tr(p.detail), p.skipped, p.extra) for k, p in probe_set.items()}
+    probe_set = _as_probed_in_english(probe_set)
     for service in config.SERVICES:
         text = report_text([diagnose(probe_set, topo, service)])
         assert not CYRILLIC.search(text), text
+
+
+def test_cli_labels_have_translations():
+    from lag_sonar import cli
+
+    for _, text in [*cli.RING_LABEL.values(), *cli.CORE_LABEL.values()]:
+        assert text in EN, text
+
+
+@pytest.mark.parametrize("name", ["healthy", "isp_down", "slow"])
+def test_cli_render_in_english(name):
+    from lag_sonar import cli
+
+    set_lang("en")
+    probe_set, topo = SCENARIOS[name]
+    probe_set = _as_probed_in_english(probe_set)
+    for service in config.SERVICES:
+        out = cli.render(diagnose(probe_set, topo, service), service, color=False)
+        assert not CYRILLIC.search(out), out
