@@ -126,8 +126,10 @@ it was "seen via Claude". Antigravity has no status page to check.
 | Claude and Antigravity APIs | every 4 s, every 2 s while something is wrong |
 | Anthropic status page | every 5 min |
 
-API answers can be a few seconds old, so the menu marks their age ("9 s ago")
-rather than passing an old number off as fresh. The icon changes
+The top line of the menu, `↻ 1.734 s`, counts down to the next check while the
+menu is open, and the rows refresh in place when it lands. API answers can be a
+few seconds old, so the menu marks their age ("9 s ago") rather than passing an
+old number off as fresh. The icon changes
 only after two identical measurements in a row: on a real VPN link, latency
 swings from 450 ms to a timeout, and without this the icon would flicker all the
 time. A lost link is the exception and shows up at once.
@@ -237,6 +239,9 @@ or its `{placeholders}` differ.
 - **English and Russian.** Every string in the menu, report, tooltip and CLI is
   translated. Switch under **Язык / Language** (remembered between launches)
   or with `--lang`; the default follows macOS.
+- **Countdown in the menu.** `↻ 1.734 s` on top counts down to the next check,
+  and fresh results show up without reopening the menu. Checks used to pause
+  while the menu was open.
 - **Clearer wording.** When only the tunnel fails, the menu blames "the VPN or
   the router", because the probes cannot tell them apart.
 

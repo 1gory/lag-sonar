@@ -128,7 +128,7 @@ def menu_mock() -> bytes:
     """The dropdown in English when Claude is fine and Antigravity times out.
 
     Rows come from the real diagnosis and menu code; only the chrome is drawn here.
-    The language submenu is shown open.
+    The language submenu is shown open; the top line counts down to the next check.
     """
     i18n.set_lang("en")
     topo = Topology("en0", "192.168.0.10", "192.168.0.1", "utun6", True, "AmneziaWG")
@@ -156,7 +156,7 @@ def menu_mock() -> bytes:
     line_h, bar_h, pad = 21.0, 26.0, 10.0
     panel_w = 430.0
     sub_w = 130.0  # the language submenu, opened to the left
-    panel_h = line_h * (len(heads) + len(lines) + len(actions)) + 3 * 9 + 2 * pad
+    panel_h = line_h * (1 + len(heads) + len(lines) + len(actions)) + 4 * 9 + 2 * pad
     width, height = sub_w + panel_w + 40, bar_h + panel_h + 16
 
     def draw():
@@ -186,6 +186,8 @@ def menu_mock() -> bytes:
             NSBezierPath.bezierPathWithRect_(NSMakeRect(px + 12, y + line_h - 2, panel_w - 24, 1)).fill()
             y -= 9
 
+        _text(menu.countdown_text(1.734), px + 16, y + 3, mono, grey)
+        y -= line_h
         for head in heads:
             _text(head, px + 16, y + 3, ui, grey)
             y -= line_h
@@ -195,6 +197,8 @@ def menu_mock() -> bytes:
             y -= line_h
         separator()
         for action in actions:
+            if action is actions[-1]:
+                separator()
             if action == "Язык / Language":
                 _text("›", px + panel_w - 24, y + 3, ui, white)
                 # highlighted row and the open submenu next to it

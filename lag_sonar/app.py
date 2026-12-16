@@ -14,18 +14,20 @@ import logging
 import os
 import sys
 import threading
+import time
 
 import objc
 from AppKit import (
     NSApplication,
     NSApplicationActivationPolicyAccessory,
+    NSMenu,
     NSPasteboard,
     NSPasteboardTypeString,
     NSStatusBar,
     NSVariableStatusItemLength,
     NSWorkspace,
 )
-from Foundation import NSObject, NSTimer, NSUserDefaults
+from Foundation import NSObject, NSRunLoop, NSRunLoopCommonModes, NSTimer, NSUserDefaults
 from PyObjCTools import AppHelper
 
 from . import __version__, config, i18n, icon, menu as menu_module
@@ -35,6 +37,9 @@ log = logging.getLogger("lag_sonar")
 
 # Ключ в NSUserDefaults приложения: "ru" или "en".
 LANGUAGE_KEY = "language"
+
+# Шаг отсчёта в открытом меню: миллисекунды бегут, а процессор не греется.
+COUNTDOWN_STEP = 0.05
 
 
 def _setup_logging() -> None:
@@ -47,6 +52,15 @@ def _setup_logging() -> None:
         encoding="utf-8",
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
+
+
+def _common_timer(delay: float, target, selector: str, repeats: bool):
+    """Таймер, который срабатывает и при открытом меню: обычный в это время стоит."""
+    timer = NSTimer.timerWithTimeInterval_target_selector_userInfo_repeats_(
+        delay, target, selector, None, repeats
+    )
+    NSRunLoop.currentRunLoop().addTimer_forMode_(timer, NSRunLoopCommonModes)
+    return timer
 
 
 def _layers(verdict) -> str:
@@ -66,12 +80,19 @@ class LagSonarController(NSObject):
         self._monitor = monitor
         self._verdicts = {s.key: UNMEASURED for s in config.SERVICES}
         self._timer = None
+        self._ticker = None  # отсчёт в открытом меню
+        self._next_at = None  # time.monotonic() следующей проверки
         self._busy = False
 
+        # Меню одно на всё время работы: свежий замер обновляет его на месте,
+        # даже когда оно открыто.
+        self._menu = NSMenu.alloc().init()
+        self._menu.setDelegate_(self)
         self._status_item = NSStatusBar.systemStatusBar().statusItemWithLength_(
             NSVariableStatusItemLength
         )
-        self._show()
+        self._status_item.setMenu_(self._menu)
+        self._show(rebuild=True)
 
         NSWorkspace.sharedWorkspace().notificationCenter().addObserver_selector_name_object_(
             self, "wakeFromSleep:", "NSWorkspaceDidWakeNotification", None
@@ -123,22 +144,27 @@ class LagSonarController(NSObject):
                     verdict.headline,
                     _layers(verdict),
                 )
+        # Сначала расписание: отсчёт в обновлённом меню идёт уже от нового срока.
+        self._schedule(self._monitor.interval)
         try:
             self._show()
         except Exception as exc:  # noqa: BLE001
             log.exception("не удалось обновить значок: %r", exc)
-        self._schedule(self._monitor.interval)
 
     @objc.python_method
     def _schedule(self, delay: float) -> None:
         if self._timer is not None:
             self._timer.invalidate()
-        self._timer = NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
-            delay, self, "timerFired:", None, False
-        )
+        self._next_at = time.monotonic() + delay
+        self._timer = _common_timer(delay, self, "timerFired:", False)
 
     @objc.python_method
-    def _show(self) -> None:
+    def _countdown(self) -> str:
+        remaining = None if self._busy or self._next_at is None else self._next_at - time.monotonic()
+        return menu_module.countdown_text(remaining)
+
+    @objc.python_method
+    def _show(self, rebuild: bool = False) -> None:
         # Сервисов ровно два: Claude — левая половина ядра, Antigravity — правая.
         claude, antigravity = (self._verdicts[s.key] for s in config.SERVICES)
         # Кольцо считается по общим сетевым пробам; гистерезис у сервисов свой,
@@ -148,12 +174,29 @@ class LagSonarController(NSObject):
         )
         verdicts = list(self._verdicts.values())
         self._status_item.button().setToolTip_("\n".join(menu_module.headlines(verdicts)))
-        self._status_item.setMenu_(menu_module.build(verdicts, self, version=__version__))
+        if rebuild:
+            menu_module.build(
+                verdicts, self, version=__version__, countdown=self._countdown(), menu=self._menu
+            )
+        else:
+            menu_module.update(self._menu, verdicts, self._countdown())
 
     # --- действия -----------------------------------------------------------
 
     def timerFired_(self, _timer) -> None:
         self._start_cycle()
+
+    def menuWillOpen_(self, _menu) -> None:
+        self.countdownTick_(None)
+        self._ticker = _common_timer(COUNTDOWN_STEP, self, "countdownTick:", True)
+
+    def menuDidClose_(self, _menu) -> None:
+        if self._ticker is not None:
+            self._ticker.invalidate()
+            self._ticker = None
+
+    def countdownTick_(self, _timer) -> None:
+        menu_module.set_countdown(self._menu, self._countdown())
 
     def wakeFromSleep_(self, _notification) -> None:
         """После пробуждения состояние сети почти наверняка другое."""
@@ -174,7 +217,7 @@ class LagSonarController(NSObject):
         code = sender.representedObject()
         i18n.set_lang(code)
         NSUserDefaults.standardUserDefaults().setObject_forKey_(code, LANGUAGE_KEY)
-        self._show()
+        self._show(rebuild=True)
         # Строки на прежнем языке уже лежат в вердиктах — заменяем их свежим замером.
         self._start_cycle()
 
