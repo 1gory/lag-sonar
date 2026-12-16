@@ -21,6 +21,9 @@ from .model import DetailRow, Verdict
 
 MARK = {True: "✓", False: "✕", None: "·"}
 
+# Тег пункта «Проверить сейчас»: с него начинаются действия, всё выше — состояние.
+ACTIONS_TAG = 1
+
 
 def _mono_attributed(text: str) -> NSAttributedString:
     """Моноширинный шрифт, чтобы колонки строк не разъезжались."""
@@ -47,36 +50,73 @@ def _rows(verdicts: list[Verdict]) -> list[DetailRow]:
     return list(rows.values())
 
 
-def build(verdicts: list[Verdict], target, *, version: str = "") -> NSMenu:
-    """Собрать меню по вердиктам всех сервисов.
+def countdown_text(remaining: float | None) -> str:
+    """Отсчёт до следующей проверки; `None` — проверка идёт прямо сейчас."""
+    if remaining is None:
+        return "↻ …"
+    return tr("↻ {n} с").format(n=f"{max(remaining, 0.0):.3f}")
 
-    `target` — объект, у которого есть методы `refresh:`, `copyReport:`,
-    `setLanguage:` и `quit:`.
-    """
-    menu = NSMenu.alloc().init()
-    menu.setAutoenablesItems_(False)
 
-    for text in headlines(verdicts):
-        headline = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(text, None, "")
-        headline.setEnabled_(False)
-        menu.addItem_(headline)
-    menu.addItem_(NSMenuItem.separatorItem())
+def _info(title: str, *, mono: bool = False) -> NSMenuItem:
+    """Серая строка без действия."""
+    item = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, None, "")
+    if mono:
+        item.setAttributedTitle_(_mono_attributed(title))
+    item.setEnabled_(False)
+    return item
+
+
+def _status_items(verdicts: list[Verdict], countdown: str) -> list[NSMenuItem]:
+    """Верх меню: отсчёт, заголовки, строки — всё, что меняется каждый цикл."""
+    items = [_info(countdown, mono=True)]
+    items += [_info(text) for text in headlines(verdicts)]
+    items.append(NSMenuItem.separatorItem())
 
     rows = _rows(verdicts)
     width = max((len(row.label) for row in rows), default=0)
     for row in rows:
-        title = f"{MARK[row.ok]}  {row.label.ljust(width)}   {row.value}"
-        item = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, None, "")
-        item.setAttributedTitle_(_mono_attributed(title))
-        item.setEnabled_(False)
-        menu.addItem_(item)
+        items.append(_info(f"{MARK[row.ok]}  {row.label.ljust(width)}   {row.value}", mono=True))
+    items.append(NSMenuItem.separatorItem())
+    return items
 
-    menu.addItem_(NSMenuItem.separatorItem())
+
+def set_countdown(menu: NSMenu, text: str) -> None:
+    """Обновить строку отсчёта — она всегда первая."""
+    menu.itemAtIndex_(0).setAttributedTitle_(_mono_attributed(text))
+
+
+def update(menu: NSMenu, verdicts: list[Verdict], countdown: str = "") -> None:
+    """Заменить верх меню, не трогая действия.
+
+    Пункты действий остаются теми же объектами, поэтому подсвеченный пункт
+    и открытое подменю языка не закрываются, когда приходит свежий замер.
+    """
+    for _ in range(menu.indexOfItemWithTag_(ACTIONS_TAG)):
+        menu.removeItemAtIndex_(0)
+    for index, item in enumerate(_status_items(verdicts, countdown)):
+        menu.insertItem_atIndex_(item, index)
+
+
+def build(
+    verdicts: list[Verdict], target, *, version: str = "", countdown: str = "", menu: NSMenu | None = None
+) -> NSMenu:
+    """Собрать меню по вердиктам всех сервисов — в `menu`, если он передан.
+
+    `target` — объект, у которого есть методы `refresh:`, `copyReport:`,
+    `setLanguage:` и `quit:`.
+    """
+    if menu is None:
+        menu = NSMenu.alloc().init()
+    menu.removeAllItems()
+    menu.setAutoenablesItems_(False)
+    for item in _status_items(verdicts, countdown):
+        menu.addItem_(item)
 
     refresh = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(
         tr("Проверить сейчас"), "refresh:", "r"
     )
     refresh.setTarget_(target)
+    refresh.setTag_(ACTIONS_TAG)
     menu.addItem_(refresh)
 
     copy_item = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(
