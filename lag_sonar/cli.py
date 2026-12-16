@@ -62,20 +62,24 @@ def render(verdict: Verdict, service: Service = config.SERVICES[0], color: bool 
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Язык нужен раньше справки: она собирается до разбора остальных флагов.
+    early = argparse.ArgumentParser(add_help=False)
+    early.add_argument("--lang", choices=i18n.LANGS)
+    i18n.set_lang(early.parse_known_args(argv)[0].lang or i18n.system_lang())
+
     parser = argparse.ArgumentParser(
-        prog="lag-sonar", description="Диагностика сети по слоям: сеть, VPN, Claude, Antigravity"
+        prog="lag-sonar", description=tr("Диагностика сети по слоям: сеть, VPN, Claude, Antigravity")
     )
     parser.add_argument(
         "--watch",
         action="store_true",
-        help="повторять опрос, пока не прервут (Ctrl+C)",
+        help=tr("повторять опрос, пока не прервут (Ctrl+C)"),
     )
-    parser.add_argument("--no-color", action="store_true", help="без ANSI-цветов")
+    parser.add_argument("--no-color", action="store_true", help=tr("без ANSI-цветов"))
     parser.add_argument(
-        "--lang", choices=i18n.LANGS, help="язык вывода / output language (по умолчанию — язык macOS)"
+        "--lang", choices=i18n.LANGS, help=tr("язык вывода (по умолчанию — язык macOS)")
     )
     args = parser.parse_args(argv)
-    i18n.set_lang(args.lang or i18n.system_lang())
 
     monitor = Monitor()
     try:

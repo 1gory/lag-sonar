@@ -111,6 +111,12 @@ EN: dict[str, str] = {
     "{label} не отвечает": "{label} is not answering",
     "авария у {vendor}": "{vendor} incident",
     "{label} — неизвестно": "{label}: unknown",
+    "Диагностика сети по слоям: сеть, VPN, Claude, Antigravity": (
+        "Layer-by-layer network diagnosis: network, VPN, Claude, Antigravity"
+    ),
+    "повторять опрос, пока не прервут (Ctrl+C)": "keep probing until interrupted (Ctrl+C)",
+    "без ANSI-цветов": "no ANSI colors",
+    "язык вывода (по умолчанию — язык macOS)": "output language (default: the macOS language)",
     "цикл {cycle} с · следующий через {wait} с · Ctrl+C для выхода":
         "cycle {cycle} s · next in {wait} s · Ctrl+C to quit",
 }

@@ -128,3 +128,13 @@ def test_cli_render_in_english(name):
     for service in config.SERVICES:
         out = cli.render(diagnose(probe_set, topo, service), service, color=False)
         assert not CYRILLIC.search(out), out
+
+
+def test_cli_help_in_english(capsys):
+    from lag_sonar import cli
+
+    with pytest.raises(SystemExit):
+        cli.main(["--lang", "en", "--help"])
+    out = capsys.readouterr().out
+    assert "--watch" in out
+    assert not CYRILLIC.search(out), out
