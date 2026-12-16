@@ -10,6 +10,8 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from .model import Service
+
 # --- интервалы опроса, секунды ---------------------------------------------
 
 # Часто: лаги Claude длятся 10–30 с (журнал 2026-10-02), и при опросе раз
@@ -49,11 +51,22 @@ CONNECTIVITY_TARGETS: tuple[tuple[str, str], ...] = (
     ("8.8.8.8", "dns.google"),
 )
 
-CLAUDE_HOST = "api.anthropic.com"
-CLAUDE_PATH = "/v1/models"
-STATUS_URL = "https://status.anthropic.com/api/v2/status.json"
+# Первый — Claude: только Anthropic отвечает 403 на заблокированный регион,
+# поэтому по нему же судим о блокировке остальных.
+SERVICES: tuple[Service, ...] = (
+    Service(
+        "claude", "Claude", "C", "Anthropic", "api.anthropic.com", "/v1/models",
+        status_url="https://status.anthropic.com/api/v2/status.json",
+    ),
+    # Antigravity (agy): и Gemini, и Claude Opus в нём идут через этот хост.
+    Service(
+        "antigravity", "Antigravity", "G", "Google",
+        "daily-cloudcode-pa.googleapis.com", "/v1internal:loadCodeAssist",
+        method="POST",
+    ),
+)
 
-DNS_PROBE_NAME = CLAUDE_HOST
+DNS_PROBE_NAME = SERVICES[0].host
 
 # --- прочее -----------------------------------------------------------------
 

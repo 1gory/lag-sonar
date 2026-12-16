@@ -23,7 +23,7 @@ class RingState(str, Enum):
 
 
 class CoreState(str, Enum):
-    """Состояние Claude — ядро иконки."""
+    """Состояние ИИ-сервиса — ядро иконки."""
 
     OK = "ok"
     SLOW = "slow"
@@ -31,6 +31,28 @@ class CoreState(str, Enum):
     DOWN = "down"
     INCIDENT = "incident"
     UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True)
+class Service:
+    """ИИ-сервис, за которым следит отдельный значок."""
+
+    key: str
+    label: str
+    letter: str  # подпись у значка: порядок значков в строке меню macOS не держит
+    vendor: str
+    host: str
+    path: str
+    method: str = "GET"
+    status_url: str | None = None
+
+    @property
+    def api_probe(self) -> str:
+        return f"{self.key}_api"
+
+    @property
+    def status_probe(self) -> str:
+        return f"{self.key}_status"
 
 
 @dataclass(frozen=True)

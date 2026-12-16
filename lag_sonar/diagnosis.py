@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 from . import config
-from .model import CoreState, DetailRow, Probe, RingState, Topology, Verdict
+from .model import CoreState, DetailRow, Probe, RingState, Service, Topology, Verdict
 
 # Индикаторы статус-страницы, которые перевешивают даже удачную пробу:
 # если у них объявлена крупная авария, знать об этом полезнее, чем видеть
@@ -62,22 +62,26 @@ def _ring_state(probes: dict[str, Probe], topo: Topology) -> RingState:
     return RingState.OK
 
 
-def _status_indicator(probes: dict[str, Probe]) -> tuple[str | None, str]:
-    p = _probe(probes, "claude_status")
+def _status_indicator(
+    probes: dict[str, Probe], service: Service
+) -> tuple[str | None, str]:
+    p = _probe(probes, service.status_probe)
     if p is None or not p.ok:
         return None, ""
     return p.extra.get("indicator"), p.extra.get("description", "")
 
 
 def _core_state(
-    probes: dict[str, Probe], ring: RingState
+    probes: dict[str, Probe], ring: RingState, service: Service
 ) -> tuple[CoreState, str]:
-    api = _probe(probes, "claude_api")
-    indicator, description = _status_indicator(probes)
+    label, vendor = service.label, service.vendor
+    api = _probe(probes, service.api_probe)
+    indicator, description = _status_indicator(probes, service)
     severe = indicator in SEVERE_INDICATORS
+    incident = f"У {vendor} авария: {description}" if description else f"У {vendor} авария"
 
     if api is None:
-        return CoreState.UNKNOWN, "Проба Claude не выполнялась"
+        return CoreState.UNKNOWN, f"Проба {label} не выполнялась"
 
     status = api.extra.get("status")
 
@@ -86,31 +90,35 @@ def _core_state(
     if status == 403:
         return (
             CoreState.BLOCKED,
-            "Claude недоступен: доступ заблокирован, нужен рабочий VPN",
+            f"{label} недоступен: доступ заблокирован, нужен рабочий VPN",
+        )
+
+    # Google без ключа регион не выдаёт, а Anthropic выдаёт: его 403 значит,
+    # что выход идёт из заблокированного региона и остальные тоже режут.
+    witness = config.SERVICES[0]
+    witness_api = _probe(probes, witness.api_probe)
+    if service != witness and witness_api and witness_api.extra.get("status") == 403:
+        return (
+            CoreState.BLOCKED,
+            f"{label} недоступен: выход из заблокированного региона (видно по {witness.label})",
         )
 
     if api.ok:
         if severe:
-            return (
-                CoreState.INCIDENT,
-                f"У Anthropic авария: {description}" if description else "У Anthropic авария",
-            )
+            return CoreState.INCIDENT, incident
         if api.latency_ms is not None and api.latency_ms > config.CLAUDE_SLOW_MS:
-            return CoreState.SLOW, f"Claude отвечает медленно: {_ms(api)}"
-        return CoreState.OK, "Claude отвечает нормально"
+            return CoreState.SLOW, f"{label} отвечает медленно: {_ms(api)}"
+        return CoreState.OK, f"{label} отвечает нормально"
 
     # Проба провалилась. Если сеть сломана, виновата сеть — не надо
     # показывать красное там, где мы просто не смогли спросить.
     if ring is not RingState.OK:
-        return CoreState.UNKNOWN, "Состояние Claude неизвестно: нет связи"
+        return CoreState.UNKNOWN, f"Состояние {label} неизвестно: нет связи"
 
     if severe or indicator not in (None, "none"):
-        return (
-            CoreState.INCIDENT,
-            f"У Anthropic авария: {description}" if description else "У Anthropic авария",
-        )
+        return CoreState.INCIDENT, incident
 
-    return CoreState.DOWN, f"Claude не отвечает: {api.detail or 'нет ответа'}"
+    return CoreState.DOWN, f"{label} не отвечает: {api.detail or 'нет ответа'}"
 
 
 def _ring_headline(ring: RingState, probes: dict[str, Probe], topo: Topology) -> str:
@@ -129,7 +137,7 @@ def _ring_headline(ring: RingState, probes: dict[str, Probe], topo: Topology) ->
 
 
 def _details(
-    probes: dict[str, Probe], topo: Topology, core_line: str
+    probes: dict[str, Probe], topo: Topology, service: Service
 ) -> list[DetailRow]:
     rows: list[DetailRow] = []
 
@@ -187,7 +195,7 @@ def _details(
         )
     )
 
-    api = _probe(probes, "claude_api")
+    api = _probe(probes, service.api_probe)
     if api is not None:
         status = api.extra.get("status")
         suffix = f" · HTTP {status}" if status else ""
@@ -198,18 +206,18 @@ def _details(
             suffix += f" · {age:.0f} с назад"
         rows.append(
             DetailRow(
-                label="Claude API",
+                label=f"{service.label} API",
                 value=(f"{_ms(api)}{suffix}" if api.latency_ms is not None
                        else (api.detail or "нет ответа")),
                 ok=api.ok,
             )
         )
 
-    indicator, description = _status_indicator(probes)
+    indicator, description = _status_indicator(probes, service)
     if indicator is not None:
         rows.append(
             DetailRow(
-                label="Статус Anthropic",
+                label=f"Статус {service.vendor}",
                 value=description or indicator,
                 ok=(indicator == "none"),
             )
@@ -218,13 +226,17 @@ def _details(
     return rows
 
 
-def diagnose(probes: dict[str, Probe], topo: Topology) -> Verdict:
-    """Собрать вердикт по результатам проб.
+def diagnose(
+    probes: dict[str, Probe], topo: Topology, service: Service = config.SERVICES[0]
+) -> Verdict:
+    """Собрать вердикт по результатам проб для одного сервиса.
+
+    Кольцо (сеть) у всех сервисов общее, ядро — по пробам `service`.
 
     Функция чистая: одинаковый вход всегда даёт одинаковый выход.
     """
     ring = _ring_state(probes, topo)
-    core, core_line = _core_state(probes, ring)
+    core, core_line = _core_state(probes, ring, service)
 
     ring_line = _ring_headline(ring, probes, topo)
     if ring_line and core in (CoreState.UNKNOWN,):
@@ -238,5 +250,5 @@ def diagnose(probes: dict[str, Probe], topo: Topology) -> Verdict:
         ring=ring,
         core=core,
         headline=headline,
-        details=_details(probes, topo, core_line),
+        details=_details(probes, topo, service),
     )

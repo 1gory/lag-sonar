@@ -13,6 +13,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from lag_sonar import config
 from lag_sonar.diagnosis import diagnose
 from lag_sonar.model import CoreState, Probe, RingState, Topology
 
@@ -49,6 +50,9 @@ def probes(**overrides) -> dict[str, Probe]:
         ),
         "claude_status": Probe(
             "claude_status", True, latency_ms=900.0, extra={"indicator": "none"}
+        ),
+        "antigravity_api": Probe(
+            "antigravity_api", True, latency_ms=300.0, extra={"status": 401}
         ),
     }
     base.update(overrides)
@@ -298,3 +302,44 @@ def test_missing_probe_does_not_crash(missing):
     del p[missing]
     v = diagnose(p, LINKED)
     assert v.ring is RingState.OK
+
+
+# --- Antigravity: второй сервис ---------------------------------------------
+
+AG = config.SERVICES[1]
+
+
+def test_antigravity_ok_on_401():
+    v = diagnose(probes(), LINKED, AG)
+    assert v.core is CoreState.OK
+    assert any(r.label == "Antigravity API" for r in v.details)
+    assert not any(r.label.startswith("Статус") for r in v.details)
+
+
+def test_antigravity_slow_and_down_use_its_own_probe():
+    slow = probes(antigravity_api=Probe("antigravity_api", True, 2400.0, extra={"status": 401}))
+    assert diagnose(slow, LINKED, AG).core is CoreState.SLOW
+    assert diagnose(slow, LINKED).core is CoreState.OK  # Claude не задет
+    down = probes(antigravity_api=fail("antigravity_api"))
+    assert diagnose(down, LINKED, AG).core is CoreState.DOWN
+
+
+def test_antigravity_blocked_when_claude_sees_403():
+    """Google без ключа регион не выдаёт, поэтому блокировку видно только по Anthropic."""
+    p = probes(
+        claude_api=Probe("claude_api", False, 110.0, extra={"status": 403}),
+        antigravity_api=Probe("antigravity_api", True, 300.0, extra={"status": 401, "age_s": 30.0}),
+    )
+    v = diagnose(p, NO_VPN, AG)
+    assert v.core is CoreState.BLOCKED
+    assert "видно по Claude" in v.headline
+
+
+def test_claude_not_blocked_by_google_403():
+    """403 от Google — не региональная блокировка, на Claude она не переносится."""
+    p = probes(antigravity_api=Probe("antigravity_api", False, 300.0, extra={"status": 403}))
+    assert diagnose(p, LINKED).core is CoreState.OK
+
+
+def test_claude_headline_unchanged_by_service_split():
+    assert "Claude" in diagnose(probes(claude_api=fail("claude_api")), LINKED).headline

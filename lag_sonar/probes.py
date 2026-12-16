@@ -10,7 +10,7 @@
    локально, ничего не доставив, — такая проба показывала бы «всё хорошо»
    на полностью мёртвом канале.
 
-2. Проба Claude различает коды ответа: 401 без ключа означает «API жив
+2. Проба API различает коды ответа: 401 без ключа означает «API жив
    и доступен», а 403 — «до API не дошли, нас режут по региону».
 """
 
@@ -26,7 +26,7 @@ import urllib.error
 import urllib.request
 
 from . import config
-from .model import Probe, Topology
+from .model import Probe, Service, Topology
 
 # <netinet/in.h>: привязка сокета к интерфейсу в обход таблицы маршрутизации.
 IP_BOUND_IF = 25
@@ -167,13 +167,13 @@ def probe_dns() -> Probe:
         socket.setdefaulttimeout(None)
 
 
-def probe_claude_api() -> Probe:
-    """Запрос к API без ключа.
+def probe_service_api(service: Service) -> Probe:
+    """Запрос к API сервиса без ключа.
 
-    Ожидаемый ответ — 401: он доказывает, что запрос дошёл до Anthropic и был
+    Ожидаемый ответ — 401: он доказывает, что запрос дошёл до сервиса и был
     разобран. 403 означает обратное — нас отсекли по дороге.
     """
-    host, path = config.CLAUDE_HOST, config.CLAUDE_PATH
+    name, host, path = service.api_probe, service.host, service.path
     t0 = time.monotonic()
     conn = None
     try:
@@ -184,7 +184,12 @@ def probe_claude_api() -> Probe:
         tls = ssl.create_default_context().wrap_socket(sock, server_hostname=host)
         conn = http.client.HTTPConnection(host, timeout=config.CLAUDE_TIMEOUT)
         conn.sock = tls
-        conn.request("GET", path, headers={"Host": host, "User-Agent": config.USER_AGENT})
+        headers = {"Host": host, "User-Agent": config.USER_AGENT}
+        body = None
+        if service.method == "POST":
+            body = b"{}"
+            headers["Content-Type"] = "application/json"
+        conn.request(service.method, path, body=body, headers=headers)
         response = conn.getresponse()
         response.read(512)
         ms = _elapsed_ms(t0)
@@ -192,17 +197,15 @@ def probe_claude_api() -> Probe:
         status = response.status
         extra = {"status": status, "address": ip}
         if status == 401:
-            return Probe("claude_api", True, ms, extra=extra)
+            return Probe(name, True, ms, extra=extra)
         if status == 403:
-            return Probe(
-                "claude_api", False, ms, detail="доступ заблокирован", extra=extra
-            )
+            return Probe(name, False, ms, detail="доступ заблокирован", extra=extra)
         if 200 <= status < 500:
             # Неожиданный, но осмысленный ответ: API на связи.
-            return Probe("claude_api", True, ms, detail=f"HTTP {status}", extra=extra)
-        return Probe("claude_api", False, ms, detail=f"HTTP {status}", extra=extra)
+            return Probe(name, True, ms, detail=f"HTTP {status}", extra=extra)
+        return Probe(name, False, ms, detail=f"HTTP {status}", extra=extra)
     except Exception as exc:  # noqa: BLE001
-        return Probe("claude_api", False, _elapsed_ms(t0), detail=_short(exc))
+        return Probe(name, False, _elapsed_ms(t0), detail=_short(exc))
     finally:
         if conn is not None:
             try:
@@ -211,18 +214,19 @@ def probe_claude_api() -> Probe:
                 pass
 
 
-def probe_claude_status() -> Probe:
-    """Официальная статус-страница Anthropic."""
+def probe_service_status(service: Service) -> Probe:
+    """Официальная статус-страница сервиса (формат Atlassian Statuspage)."""
+    name = service.status_probe
     t0 = time.monotonic()
     try:
         request = urllib.request.Request(
-            config.STATUS_URL, headers={"User-Agent": config.USER_AGENT}
+            service.status_url, headers={"User-Agent": config.USER_AGENT}
         )
         with urllib.request.urlopen(request, timeout=config.STATUS_TIMEOUT) as response:
             payload = json.loads(response.read(8192))
         status = payload.get("status", {})
         return Probe(
-            "claude_status",
+            name,
             True,
             _elapsed_ms(t0),
             extra={
@@ -231,4 +235,4 @@ def probe_claude_status() -> Probe:
             },
         )
     except Exception as exc:  # noqa: BLE001
-        return Probe("claude_status", False, _elapsed_ms(t0), detail=_short(exc))
+        return Probe(name, False, _elapsed_ms(t0), detail=_short(exc))

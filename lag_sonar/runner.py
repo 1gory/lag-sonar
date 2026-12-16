@@ -49,9 +49,9 @@ def collect(topo: Topology, need_claude: bool, need_status: bool) -> dict[str, P
         "dns": probe_module.probe_dns,
     }
     if need_claude:
-        tasks["claude_api"] = probe_module.probe_claude_api
+        tasks["claude_api"] = lambda: probe_module.probe_service_api(config.SERVICES[0])
     if need_status:
-        tasks["claude_status"] = probe_module.probe_claude_status
+        tasks["claude_status"] = lambda: probe_module.probe_service_status(config.SERVICES[0])
 
     results: dict[str, Probe] = {}
     with ThreadPoolExecutor(max_workers=len(tasks), thread_name_prefix="probe") as pool:
