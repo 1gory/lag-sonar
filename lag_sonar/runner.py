@@ -15,6 +15,7 @@ from typing import Callable
 
 from . import config, netinfo, probes as probe_module
 from .diagnosis import diagnose
+from .i18n import tr
 from .model import CoreState, Probe, RingState, Topology, Verdict
 
 log = logging.getLogger("lag_sonar.runner")
@@ -62,7 +63,7 @@ def collect(topo: Topology, need_api: bool, need_status: bool) -> dict[str, Prob
                 results[name] = future.result()
             except Exception as exc:  # noqa: BLE001
                 log.warning("проба %s упала: %r", name, exc)
-                results[name] = Probe(name, False, detail="сбой пробы")
+                results[name] = Probe(name, False, detail=tr("сбой пробы"))
     return results
 
 

@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 from . import config
+from .i18n import tr
 from .model import CoreState, DetailRow, Probe, RingState, Service, Topology, Verdict
 
 # Индикаторы статус-страницы, которые перевешивают даже удачную пробу:
@@ -32,8 +33,8 @@ def _ms(p: Probe | None) -> str:
     if p is None or p.latency_ms is None:
         return "—"
     if p.latency_ms >= 1000:
-        return f"{p.latency_ms / 1000:.1f} с"
-    return f"{p.latency_ms:.0f} мс"
+        return tr("{n} с").format(n=f"{p.latency_ms / 1000:.1f}")
+    return tr("{n} мс").format(n=f"{p.latency_ms:.0f}")
 
 
 def _ring_state(probes: dict[str, Probe], topo: Topology) -> RingState:
@@ -78,10 +79,14 @@ def _core_state(
     api = _probe(probes, service.api_probe)
     indicator, description = _status_indicator(probes, service)
     severe = indicator in SEVERE_INDICATORS
-    incident = f"У {vendor} авария: {description}" if description else f"У {vendor} авария"
+    incident = (
+        tr("У {vendor} авария: {description}").format(vendor=vendor, description=description)
+        if description
+        else tr("У {vendor} авария").format(vendor=vendor)
+    )
 
     if api is None:
-        return CoreState.UNKNOWN, f"Проба {label} не выполнялась"
+        return CoreState.UNKNOWN, tr("Проба {label} не выполнялась").format(label=label)
 
     status = api.extra.get("status")
 
@@ -90,7 +95,7 @@ def _core_state(
     if status == 403:
         return (
             CoreState.BLOCKED,
-            f"{label} недоступен: доступ заблокирован, нужен рабочий VPN",
+            tr("{label} недоступен: доступ заблокирован, нужен рабочий VPN").format(label=label),
         )
 
     # Google без ключа регион не выдаёт, а Anthropic выдаёт: его 403 значит,
@@ -100,39 +105,45 @@ def _core_state(
     if service != witness and witness_api and witness_api.extra.get("status") == 403:
         return (
             CoreState.BLOCKED,
-            f"{label} недоступен: выход из заблокированного региона (видно по {witness.label})",
+            tr("{label} недоступен: выход из заблокированного региона (видно по {witness})").format(
+                label=label, witness=witness.label
+            ),
         )
 
     if api.ok:
         if severe:
             return CoreState.INCIDENT, incident
         if api.latency_ms is not None and api.latency_ms > config.CLAUDE_SLOW_MS:
-            return CoreState.SLOW, f"{label} отвечает медленно: {_ms(api)}"
-        return CoreState.OK, f"{label} отвечает нормально"
+            return CoreState.SLOW, tr("{label} отвечает медленно: {ms}").format(label=label, ms=_ms(api))
+        return CoreState.OK, tr("{label} отвечает нормально").format(label=label)
 
     # Проба провалилась. Если сеть сломана, виновата сеть — не надо
     # показывать красное там, где мы просто не смогли спросить.
     if ring is not RingState.OK:
-        return CoreState.UNKNOWN, f"Состояние {label} неизвестно: нет связи"
+        return CoreState.UNKNOWN, tr("Состояние {label} неизвестно: нет связи").format(label=label)
 
     if severe or indicator not in (None, "none"):
         return CoreState.INCIDENT, incident
 
-    return CoreState.DOWN, f"{label} не отвечает: {api.detail or 'нет ответа'}"
+    return CoreState.DOWN, tr("{label} не отвечает: {detail}").format(
+        label=label, detail=api.detail or tr("нет ответа")
+    )
 
 
 def _ring_headline(ring: RingState, probes: dict[str, Probe], topo: Topology) -> str:
     if ring is RingState.NO_LINK:
-        return "Сети нет: интерфейс без адреса"
+        return tr("Сети нет: интерфейс без адреса")
     if ring is RingState.ISP_DOWN:
         if not _ok(probes, "gateway") and topo.gateway:
-            return "Сеть не работает: роутер не отвечает"
-        return "Сеть не работает: провайдер не пропускает трафик"
+            return tr("Сеть не работает: роутер не отвечает")
+        return tr("Сеть не работает: провайдер не пропускает трафик")
     if ring is RingState.VPN_DOWN:
         name = topo.vpn_name or "VPN"
-        return f"Интернет напрямую есть, а через {name} не проходит: причина в VPN или в роутере"
+        return tr("Интернет напрямую есть, а через {name} не проходит: причина в VPN или в роутере").format(
+            name=name
+        )
     if ring is RingState.DNS_DOWN:
-        return "Связь есть, но DNS не резолвит имена"
+        return tr("Связь есть, но DNS не резолвит имена")
     return ""
 
 
@@ -144,8 +155,8 @@ def _details(
     link = _probe(probes, "link")
     rows.append(
         DetailRow(
-            label="Wi-Fi / кабель",
-            value=(f"{topo.phys_iface} · {topo.phys_ip}" if topo.has_link else "нет адреса"),
+            label=tr("Wi-Fi / кабель"),
+            value=(f"{topo.phys_iface} · {topo.phys_ip}" if topo.has_link else tr("нет адреса")),
             ok=bool(link and link.ok),
         )
     )
@@ -154,8 +165,8 @@ def _details(
     if gw is not None and not gw.skipped:
         rows.append(
             DetailRow(
-                label="Роутер",
-                value=f"{topo.gateway or '—'} · {_ms(gw)}" if gw.ok else (gw.detail or "не отвечает"),
+                label=tr("Роутер"),
+                value=f"{topo.gateway or '—'} · {_ms(gw)}" if gw.ok else (gw.detail or tr("не отвечает")),
                 ok=gw.ok,
             )
         )
@@ -163,7 +174,7 @@ def _details(
     direct = _probe(probes, "direct")
     rows.append(
         DetailRow(
-            label="Интернет напрямую",
+            label=tr("Интернет напрямую"),
             value=_ms(direct) if direct and direct.ok else (direct.detail if direct else "—"),
             ok=(direct.ok if direct and not direct.skipped else None),
         )
@@ -174,17 +185,17 @@ def _details(
         overhead = ""
         if tunnel and tunnel.ok and direct and direct.ok and direct.latency_ms and tunnel.latency_ms:
             delta = tunnel.latency_ms - direct.latency_ms
-            overhead = f" (+{delta:.0f} мс к прямому)" if delta > 0 else ""
+            overhead = tr(" (+{n} мс к прямому)").format(n=f"{delta:.0f}") if delta > 0 else ""
         rows.append(
             DetailRow(
-                label=f"VPN · {topo.vpn_name or topo.default_iface or 'туннель'}",
+                label=f"VPN · {topo.vpn_name or topo.default_iface or tr('туннель')}",
                 value=(f"{_ms(tunnel)}{overhead}" if tunnel and tunnel.ok
-                       else (tunnel.detail if tunnel else "не проверялся")),
+                       else (tunnel.detail if tunnel else tr("не проверялся"))),
                 ok=(tunnel.ok if tunnel and not tunnel.skipped else None),
             )
         )
     else:
-        rows.append(DetailRow(label="VPN", value="выключен", ok=None))
+        rows.append(DetailRow(label="VPN", value=tr("выключен"), ok=None))
 
     dns = _probe(probes, "dns")
     rows.append(
@@ -203,12 +214,12 @@ def _details(
         # без пометки её приняли бы за текущую.
         age = api.extra.get("age_s", 0.0)
         if age >= STALE_AFTER_S:
-            suffix += f" · {age:.0f} с назад"
+            suffix += tr(" · {n} с назад").format(n=f"{age:.0f}")
         rows.append(
             DetailRow(
                 label=f"{service.label} API",
                 value=(f"{_ms(api)}{suffix}" if api.latency_ms is not None
-                       else (api.detail or "нет ответа")),
+                       else (api.detail or tr("нет ответа"))),
                 ok=api.ok,
             )
         )
@@ -217,7 +228,7 @@ def _details(
     if indicator is not None:
         rows.append(
             DetailRow(
-                label=f"Статус {service.vendor}",
+                label=tr("Статус {vendor}").format(vendor=service.vendor),
                 value=description or indicator,
                 ok=(indicator == "none"),
             )

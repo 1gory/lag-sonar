@@ -15,6 +15,7 @@ from AppKit import (
 )
 from Foundation import NSMutableDictionary
 
+from .i18n import tr
 from .model import DetailRow, Verdict
 
 MARK = {True: "✓", False: "✕", None: "·"}
@@ -28,8 +29,12 @@ def _mono_attributed(text: str) -> NSAttributedString:
 
 
 def headlines(verdicts: list[Verdict]) -> list[str]:
-    """Заголовки всех сервисов без повторов: при сломанной сети они совпадают."""
-    return list(dict.fromkeys(v.headline or "Всё работает" for v in verdicts))
+    """Заголовки всех сервисов без повторов: при сломанной сети они совпадают.
+
+    `tr()` здесь переводит постоянные заголовки (например, «ещё не измерено»);
+    остальные уже собраны на текущем языке и проходят без изменений.
+    """
+    return list(dict.fromkeys(tr(v.headline or "Всё работает") for v in verdicts))
 
 
 def _rows(verdicts: list[Verdict]) -> list[DetailRow]:
@@ -67,13 +72,13 @@ def build(verdicts: list[Verdict], target, *, version: str = "") -> NSMenu:
     menu.addItem_(NSMenuItem.separatorItem())
 
     refresh = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(
-        "Проверить сейчас", "refresh:", "r"
+        tr("Проверить сейчас"), "refresh:", "r"
     )
     refresh.setTarget_(target)
     menu.addItem_(refresh)
 
     copy_item = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(
-        "Скопировать отчёт", "copyReport:", "c"
+        tr("Скопировать отчёт"), "copyReport:", "c"
     )
     copy_item.setTarget_(target)
     menu.addItem_(copy_item)
@@ -81,7 +86,7 @@ def build(verdicts: list[Verdict], target, *, version: str = "") -> NSMenu:
     menu.addItem_(NSMenuItem.separatorItem())
 
     quit_item = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(
-        f"Выйти из lag-sonar{f' {version}' if version else ''}", "quit:", "q"
+        tr("Выйти из lag-sonar") + (f" {version}" if version else ""), "quit:", "q"
     )
     quit_item.setTarget_(target)
     menu.addItem_(quit_item)

@@ -26,6 +26,7 @@ import urllib.error
 import urllib.request
 
 from . import config
+from .i18n import tr
 from .model import Probe, Service, Topology
 
 # <netinet/in.h>: привязка сокета к интерфейсу в обход таблицы маршрутизации.
@@ -51,17 +52,17 @@ def _socket_bound_to(iface: str | None, timeout: float) -> socket.socket:
 def _short(exc: BaseException) -> str:
     """Короткое человеческое описание сетевой ошибки для меню."""
     if isinstance(exc, socket.timeout) or isinstance(exc, TimeoutError):
-        return "таймаут"
+        return tr("таймаут")
     if isinstance(exc, ssl.SSLError):
-        return "ошибка TLS"
+        return tr("ошибка TLS")
     if isinstance(exc, socket.gaierror):
-        return "имя не разрешается"
+        return tr("имя не разрешается")
     if isinstance(exc, ConnectionRefusedError):
-        return "соединение отклонено"
+        return tr("соединение отклонено")
     if isinstance(exc, OSError) and exc.errno == 65:  # EHOSTUNREACH
-        return "хост недостижим"
+        return tr("хост недостижим")
     if isinstance(exc, OSError) and exc.errno == 51:  # ENETUNREACH
-        return "сеть недостижима"
+        return tr("сеть недостижима")
     return type(exc).__name__
 
 
@@ -72,7 +73,7 @@ def probe_link(topo: Topology) -> Probe:
     """Есть ли вообще физический интерфейс с адресом."""
     if topo.has_link:
         return Probe("link", True, detail=f"{topo.phys_iface} · {topo.phys_ip}")
-    return Probe("link", False, detail="нет интерфейса с IPv4")
+    return Probe("link", False, detail=tr("нет интерфейса с IPv4"))
 
 
 def probe_gateway(topo: Topology) -> Probe:
@@ -82,7 +83,7 @@ def probe_gateway(topo: Topology) -> Probe:
     отказ в соединении: он означает, что устройство на месте и ответило.
     """
     if not topo.gateway or not topo.phys_iface:
-        return Probe.skip("gateway", "шлюз неизвестен")
+        return Probe.skip("gateway", tr("шлюз неизвестен"))
 
     t0 = time.monotonic()
     last = ""
@@ -94,13 +95,13 @@ def probe_gateway(topo: Topology) -> Probe:
             return Probe("gateway", True, _elapsed_ms(t0))
         except ConnectionRefusedError:
             # Порт закрыт, но роутер ответил — значит он жив.
-            return Probe("gateway", True, _elapsed_ms(t0), detail="порт закрыт")
+            return Probe("gateway", True, _elapsed_ms(t0), detail=tr("порт закрыт"))
         except Exception as exc:  # noqa: BLE001 — любая неудача это просто неудача
             last = _short(exc)
         finally:
             if s is not None:
                 s.close()
-    return Probe("gateway", False, _elapsed_ms(t0), detail=last or "не отвечает")
+    return Probe("gateway", False, _elapsed_ms(t0), detail=last or tr("не отвечает"))
 
 
 def _tls_handshake(host: str, sni: str, iface: str | None, timeout: float) -> float:
@@ -134,20 +135,20 @@ def _connectivity(name: str, iface: str | None) -> Probe:
             failures.append(f"{host}: {_short(exc)}")
     # Перечисляем все цели: сообщение про одну выглядело бы как проблема
     # конкретно с ней, хотя не ответил никто.
-    return Probe(name, False, detail=", ".join(failures) or "не проходит")
+    return Probe(name, False, detail=", ".join(failures) or tr("не проходит"))
 
 
 def probe_direct(topo: Topology) -> Probe:
     """Интернет в обход туннеля — жив ли провайдер."""
     if not topo.phys_iface:
-        return Probe.skip("direct", "нет физического интерфейса")
+        return Probe.skip("direct", tr("нет физического интерфейса"))
     return _connectivity("direct", topo.phys_iface)
 
 
 def probe_tunnel(topo: Topology) -> Probe:
     """Интернет по маршруту по умолчанию — пропускает ли VPN."""
     if not topo.vpn_active:
-        return Probe.skip("tunnel", "VPN выключен")
+        return Probe.skip("tunnel", tr("VPN выключен"))
     return _connectivity("tunnel", None)
 
 
@@ -199,7 +200,7 @@ def probe_service_api(service: Service) -> Probe:
         if status == 401:
             return Probe(name, True, ms, extra=extra)
         if status == 403:
-            return Probe(name, False, ms, detail="доступ заблокирован", extra=extra)
+            return Probe(name, False, ms, detail=tr("доступ заблокирован"), extra=extra)
         if 200 <= status < 500:
             # Неожиданный, но осмысленный ответ: API на связи.
             return Probe(name, True, ms, detail=f"HTTP {status}", extra=extra)
