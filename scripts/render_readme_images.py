@@ -30,7 +30,7 @@ from AppKit import (
     NSString,
 )
 
-from lag_sonar import config, icon, menu
+from lag_sonar import config, i18n, icon, menu
 from lag_sonar.diagnosis import diagnose
 from lag_sonar.model import CoreState as C, Probe, RingState as R, Topology
 from make_app_icon import render as render_app_icon
@@ -125,10 +125,12 @@ def legend() -> bytes:
 
 
 def menu_mock() -> bytes:
-    """The dropdown as it looks when Claude is fine and Antigravity times out.
+    """The dropdown in English when Claude is fine and Antigravity times out.
 
     Rows come from the real diagnosis and menu code; only the chrome is drawn here.
+    The language submenu is shown open.
     """
+    i18n.set_lang("en")
     topo = Topology("en0", "192.168.0.10", "192.168.0.1", "utun6", True, "AmneziaWG")
     probes = {
         "link": Probe("link", True),
@@ -138,14 +140,14 @@ def menu_mock() -> bytes:
         "dns": Probe("dns", True, 5.0),
         "claude_api": Probe("claude_api", True, 433.0, extra={"status": 401}),
         "claude_status": Probe("claude_status", True, extra={"indicator": "none", "description": "All Systems Operational"}),
-        "antigravity_api": Probe("antigravity_api", False, detail="таймаут"),
+        "antigravity_api": Probe("antigravity_api", False, detail=i18n.tr("таймаут")),
     }
     verdicts = [diagnose(probes, topo, s) for s in config.SERVICES]
     heads = menu.headlines(verdicts)
     rows = menu._rows(verdicts)
     labels = max(len(r.label) for r in rows)
     lines = [f"{menu.MARK[r.ok]}  {r.label.ljust(labels)}   {r.value}" for r in rows]
-    actions = ["Проверить сейчас", "Скопировать отчёт", "Выйти из lag-sonar"]
+    actions = [i18n.tr("Проверить сейчас"), i18n.tr("Скопировать отчёт"), "Язык / Language", i18n.tr("Выйти из lag-sonar")]
 
     ui = NSFont.systemFontOfSize_(13)
     mono = NSFont.monospacedSystemFontOfSize_weight_(12, 0)
@@ -153,8 +155,9 @@ def menu_mock() -> bytes:
     grey = NSColor.colorWithWhite_alpha_(0.6, 1)
     line_h, bar_h, pad = 21.0, 26.0, 10.0
     panel_w = 430.0
+    sub_w = 130.0  # the language submenu, opened to the left
     panel_h = line_h * (len(heads) + len(lines) + len(actions)) + 3 * 9 + 2 * pad
-    width, height = panel_w + 40, bar_h + panel_h + 16
+    width, height = sub_w + panel_w + 40, bar_h + panel_h + 16
 
     def draw():
         NSColor.colorWithSRGBRed_green_blue_alpha_(0.11, 0.12, 0.15, 1).set()
@@ -192,6 +195,21 @@ def menu_mock() -> bytes:
             y -= line_h
         separator()
         for action in actions:
+            if action == "Язык / Language":
+                _text("›", px + panel_w - 24, y + 3, ui, white)
+                # highlighted row and the open submenu next to it
+                NSColor.colorWithSRGBRed_green_blue_alpha_(0.2, 0.45, 0.95, 0.55).set()
+                NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
+                    NSMakeRect(px + 6, y - 1, panel_w - 12, line_h), 5, 5
+                ).fill()
+                sx, sh = px - sub_w + 4, 2 * line_h + 12
+                NSColor.colorWithWhite_alpha_(0.22, 1).set()
+                NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
+                    NSMakeRect(sx, y + line_h + 6 - sh, sub_w - 8, sh), 8, 8
+                ).fill()
+                _text("Русский", sx + 26, y + 3, ui, white)
+                _text("✓", sx + 10, y + 3 - line_h, ui, white)
+                _text("English", sx + 26, y + 3 - line_h, ui, white)
             _text(action, px + 16, y + 3, ui, white)
             y -= line_h
 

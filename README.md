@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/menu.png" width="470" alt="The lag-sonar menu: network layers, Claude and Antigravity">
+  <img src="docs/images/menu.png" width="600" alt="The lag-sonar menu: network layers, Claude and Antigravity">
 </p>
 
 lag-sonar measures every layer between your Mac and the AI services you work
@@ -29,8 +29,11 @@ It works with **any VPN client**: AmneziaWG, WireGuard, OpenVPN, V2Box and so on
 The VPN counts as on when probe traffic actually goes into a tunnel, not because
 a particular app is running.
 
-> The interface (menu, report, CLI) is in Russian. The screenshot above is a
-> rendered mock built from the real menu code.
+The interface speaks **English and Russian**. Switch it in the menu under
+**Язык / Language**, or pass `--lang en` / `--lang ru` to the CLI. On first
+launch it follows the macOS language.
+
+> The screenshot above is a rendered mock built from the real menu code.
 
 ## Reading the icon
 
@@ -123,8 +126,8 @@ it was "seen via Claude". Antigravity has no status page to check.
 | Claude and Antigravity APIs | every 4 s, every 2 s while something is wrong |
 | Anthropic status page | every 5 min |
 
-API answers can be a few seconds old, so the menu marks their age ("9 с назад",
-i.e. 9 s ago) rather than passing an old number off as fresh. The icon changes
+API answers can be a few seconds old, so the menu marks their age ("9 s ago")
+rather than passing an old number off as fresh. The icon changes
 only after two identical measurements in a row: on a real VPN link, latency
 swings from 450 ms to a timeout, and without this the icon would flicker all the
 time. A lost link is the exception and shows up at once.
@@ -160,23 +163,24 @@ python3 -c "import AppKit" || pip3 install pyobjc-framework-Cocoa
 python3 -m lag_sonar             # the menu bar icon
 python3 -m lag_sonar.cli         # one measurement in the terminal
 python3 -m lag_sonar.cli --watch # keep measuring
+python3 -m lag_sonar.cli --lang en
 ```
 
 ```
-◎ Claude отвечает медленно: 3.6 с
-  сеть в порядке · Claude тормозит
+◎ Claude is slow: 3.6 s
+  network is fine · Claude is slow
 
-  ✓ Wi-Fi / кабель     en0 · 192.168.0.10
-  ✓ Роутер             192.168.0.1 · 4 мс
-  ✓ Интернет напрямую  75 мс
-  ✓ VPN · AmneziaWG    3.3 с (+3225 мс к прямому)
-  ✓ DNS                5 мс
-  ✓ Claude API         3.6 с · HTTP 401 · 9 с назад
-  ✓ Статус Anthropic   All Systems Operational
+  ✓ Wi-Fi / cable      en0 · 192.168.0.10
+  ✓ Router             192.168.0.1 · 4 ms
+  ✓ Direct internet    75 ms
+  ✓ VPN · AmneziaWG    3.3 s (+3225 ms over direct)
+  ✓ DNS                5 ms
+  ✓ Claude API         3.6 s · HTTP 401 · 9 s ago
+  ✓ Anthropic status   All Systems Operational
 
-◎ Antigravity отвечает нормально
+◎ Antigravity is answering normally
   ...
-  ✓ Antigravity API    278 мс · HTTP 401
+  ✓ Antigravity API    278 ms · HTTP 401
 ```
 
 The CLI exits with code 0 only when both services are healthy, so it works in
@@ -187,7 +191,7 @@ the app or you will get two icons. `install-app.sh` removes the agent for you.
 ## Development
 
 ```bash
-python3 -m pytest tests/ -q              # 143 tests, all offline
+python3 -m pytest tests/ -q              # 162 tests, all offline
 python3 scripts/render_icons.py          # contact sheet of every icon in artifacts/
 python3 scripts/render_readme_images.py  # regenerate the pictures in this README
 ```
@@ -202,10 +206,16 @@ menu.py       the dropdown and the copyable report
 runner.py     polling schedule, cache and per-service hysteresis
 app.py        NSStatusItem, timer, background measuring thread
 cli.py        the same verdicts in a terminal
+i18n.py       English translations, keyed by the Russian text in the code
 ```
 
-Design notes, in Russian: [the original design](docs/superpowers/specs/2026-09-30-lag-sonar-design.md)
-and [any VPN + Antigravity](docs/superpowers/specs/2026-12-16-any-vpn-and-antigravity-design.md).
+Design notes, in Russian: [the original design](docs/superpowers/specs/2026-09-30-lag-sonar-design.md),
+[any VPN + Antigravity](docs/superpowers/specs/2026-12-16-any-vpn-and-antigravity-design.md)
+and [the language switch](docs/superpowers/specs/2026-12-16-language-switch-design.md).
+
+To add a string to the interface, wrap it in `tr("…")` and add its English
+translation to `lag_sonar/i18n.py`; a test fails if a translation is missing
+or its `{placeholders}` differ.
 
 ## Changelog
 
@@ -224,6 +234,9 @@ and [any VPN + Antigravity](docs/superpowers/specs/2026-12-16-any-vpn-and-antigr
   once, then every service.
 - **Incidents stay visible.** An Anthropic incident is drawn as a red "!" in
   Claude's half instead of a red semicircle.
+- **English and Russian.** Every string in the menu, report, tooltip and CLI is
+  translated. Switch under **Язык / Language** (remembered between launches)
+  or with `--lang`; the default follows macOS.
 - **Clearer wording.** When only the tunnel fails, the menu blames "the VPN or
   the router", because the probes cannot tell them apart.
 
