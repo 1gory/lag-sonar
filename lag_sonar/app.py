@@ -186,7 +186,8 @@ class LagSonarController(NSObject):
     def timerFired_(self, _timer) -> None:
         self._start_cycle()
 
-    def menuWillOpen_(self, _menu) -> None:
+    def menuWillOpen_(self, menu) -> None:
+        self.menuDidClose_(menu)  # открытие без закрытия не должно оставить второй таймер
         self.countdownTick_(None)
         self._ticker = _common_timer(COUNTDOWN_STEP, self, "countdownTick:", True)
 
