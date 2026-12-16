@@ -1,193 +1,239 @@
-# lag-sonar
+<p align="center">
+  <img src="docs/images/app-icon.png" width="128" alt="lag-sonar icon">
+</p>
 
-Значок в menu bar macOS, по виду которого сразу понятно, **на каком уровне**
-сейчас проблема со связью.
+<h1 align="center">lag-sonar</h1>
 
-Главный вопрос, на который он отвечает: Claude отвечает медленно — это моя сеть,
-мой VPN или это у них?
+<p align="center">
+  A macOS menu bar indicator that answers one question at a glance:<br>
+  <b>Claude is slow. Is it my network, my VPN, or is it them?</b>
+</p>
 
-Работает с любым VPN-клиентом: VPN считается включённым, если проверочный
-трафик уходит в туннель (`utun`, `ipsec`, `ppp`…), а не по названию клиента.
+<p align="center">
+  <img src="docs/images/menu.png" width="470" alt="The lag-sonar menu: network layers, Claude and Antigravity">
+</p>
 
-## Как читать значок
+lag-sonar measures every layer between your Mac and the AI services you work
+with: Wi-Fi, router, ISP, VPN tunnel, DNS, and the APIs themselves. It folds the
+result into a single icon. The **ring** shows the network, the **core** shows the
+services. A green ring with a red core means your side is fine and the problem
+is upstream.
 
-Значок следит за двумя сервисами: Claude Code и Antigravity (`agy`: Gemini
-и Claude Opus через Google).
+It watches two services:
 
-**Кольцо — состояние сети. Ядро — состояние сервисов.** Пока оба сервиса
-в одном состоянии, ядро — одна фигура из таблицы ниже. Как только разошлись,
-ядро делится пополам: **слева Claude, справа Antigravity**, каждая половина
-своего цвета (зелёный, жёлтый, фиолетовый, красный, серый контур — как у фигур).
-Авария у Anthropic рисуется в левой половине красным «!».
+- **Claude Code**: the Anthropic API plus the official Anthropic status page;
+- **Antigravity** (`agy`): Google's Cloud Code endpoint, which serves both Gemini
+  and Claude Opus inside Antigravity.
 
-| кольцо | что означает |
+It works with **any VPN client**: AmneziaWG, WireGuard, OpenVPN, V2Box and so on.
+The VPN counts as on when probe traffic actually goes into a tunnel, not because
+a particular app is running.
+
+> The interface (menu, report, CLI) is in Russian. The screenshot above is a
+> rendered mock built from the real menu code.
+
+## Reading the icon
+
+<p align="center">
+  <img src="docs/images/legend.png" width="800" alt="Every state of the ring and the core">
+</p>
+
+**Ring: the network.** It shows the lowest broken layer, because that is the
+one to fix first. While the ring is not green, the core usually goes grey: with
+no network there is nothing to say about the services.
+
+**Core: the services.** While Claude and Antigravity are in the same state, the
+core is one shape. Shape and colour always agree, so the icon stays readable on
+any wallpaper:
+
+| shape | meaning |
 |---|---|
-| 🟢 зелёное сплошное | сеть работает |
-| 🟡 янтарное с разрывом | связь есть, но DNS не резолвит имена |
-| 🟣 фиолетовое | интернет напрямую есть, а через VPN не проходит: VPN или роутер |
-| 🟠 оранжевое | наружу не проходит ничего: провайдер или роутер |
-| ⚪ серый пунктир | нет линка, Wi-Fi выключен |
-| ⚪ тусклое серое | ещё не измеряли |
+| ● green dot | answering normally |
+| ▲ amber triangle | answering, but slower than 1.5 s |
+| ■ purple square | the request is cut off on the way: regional block, turn on a VPN |
+| ✕ red cross | not answering |
+| ○ grey outline | unknown: no network, or not measured yet |
 
-| ядро | что означает |
-|---|---|
-| ● зелёный круг | сервис отвечает нормально |
-| ▲ жёлтый треугольник | сервис отвечает, но медленнее 1,5 с |
-| ■ фиолетовый квадрат | до API не доходим: региональная блокировка, нужен VPN |
-| ✕ красный крест | сервис не отвечает |
-| ❗ красный восклицательный | у Anthropic объявлена авария (только у Claude) |
-| ○ серый контур | сети нет — о сервисе судить нельзя |
+When the two services disagree, the core **splits in half: Claude on the left,
+Antigravity on the right**. Each half takes its own colour. Half shapes are
+unreadable at 18 pt, so halves are plain semicircles. The one exception is an
+incident declared on the Anthropic status page: it is drawn as a red **“!”** in
+the left half, so it never looks like a plain timeout.
 
-Ради чего всё затевалось: **зелёное кольцо и красное ядро** означает «сеть
-в порядке, проблема у них».
+Click the icon for the layer-by-layer breakdown with measured latencies. **Copy
+report** puts the same text on the clipboard, ready to paste into a chat.
 
-Клик по значку открывает расклад по слоям с измеренными задержками.
-В меню сеть показана один раз, а ниже — строки обоих сервисов. «Скопировать
-отчёт» копирует то же самое текстом.
+## How it works
 
-## Запуск
+You can only tell "my problem" from "their problem" by measuring both paths at
+once. Every cycle runs all probes in parallel:
 
-Требуется Python 3 с PyObjC. Установка не нужна, если PyObjC уже есть:
-
-```bash
-python3 -c "import AppKit"     # если молча — всё на месте
-pip3 install pyobjc-framework-Cocoa   # если нет
+```mermaid
+flowchart LR
+    mac([Mac]) --> link[Wi-Fi / cable<br>has an IPv4 address?]
+    link --> router[Router<br>answers on 80/443/53?]
+    router --> direct[Internet, bypassing the VPN<br>TLS to 1.1.1.1 / 8.8.8.8<br>socket bound to en0]
+    router --> tunnel[Internet through the VPN<br>TLS to 1.1.1.1 / 8.8.8.8<br>normal routing]
+    tunnel --> dns[DNS<br>resolves api.anthropic.com?]
+    dns --> claude[Claude API<br>GET /v1/models]
+    dns --> ag[Antigravity API<br>POST /v1internal:loadCodeAssist]
+    claude -.-> status[Anthropic status page]
 ```
 
-Значок в menu bar:
+| direct path | through the VPN | verdict |
+|---|---|---|
+| ok | ok | the network is fine |
+| ok | fails | the VPN, or the router on the way to it |
+| fails | fails | the ISP or the router |
+
+Both paths share the router, so "ok / fails" cannot tell the VPN from the
+router. To check, repeat the measurement on another network (a phone hotspot,
+say). If the VPN works there, the router is to blame.
+
+Three details keep the diagnosis honest:
+
+1. **Probes run all the way to a TLS handshake, not just `connect()`.** A VPN
+   client acknowledges TCP connections locally. On a dead tunnel, `connect()`
+   returns in 0.4 ms and pretends the network is alive.
+2. **The API probe reads status codes.** A request without a key gets `401` when
+   the API is reachable and `403` when the region is blocked. The first is the
+   healthy answer, the second means you need a VPN.
+3. **VPN detection follows the real route.** lag-sonar asks
+   `route -n get 1.1.1.1`, not `route get default`. wg-quick and OpenVPN route
+   all traffic through `0/1` + `128/1` and leave the default route on Wi-Fi, so
+   the default route would wrongly say the VPN is off.
+
+### Antigravity
+
+Antigravity talks to `daily-cloudcode-pa.googleapis.com`. Claude Opus inside
+`agy` goes there too, not to `api.anthropic.com`. The probe is
+`POST /v1internal:loadCodeAssist` without a key, and the healthy answer is `401`
+in about 300 ms.
+
+Google does not reveal a regional block to keyless requests: the answer is the
+same with and without a VPN. So the block is inferred from Claude. When
+Anthropic answers `403`, Antigravity is also marked blocked, and the menu says
+it was "seen via Claude". Antigravity has no status page to check.
+
+### Timing and noise
+
+| what | how often |
+|---|---|
+| network layers | every 2 s |
+| Claude and Antigravity APIs | every 4 s, every 2 s while something is wrong |
+| Anthropic status page | every 5 min |
+
+API answers can be a few seconds old, so the menu marks their age ("9 с назад",
+i.e. 9 s ago) rather than passing an old number off as fresh. The icon changes
+only after two identical measurements in a row: on a real VPN link, latency
+swings from 450 ms to a timeout, and without this the icon would flicker all the
+time. A lost link is the exception and shows up at once.
+
+## Install
+
+The usual way is the standalone `LagSonar.app`. Python and PyObjC are bundled
+inside, so the Mac it runs on needs no Python.
 
 ```bash
-python3 -m lag_sonar
+./scripts/build-app.sh                 # build dist/LagSonar.app (~45 MB)
+./scripts/install-app.sh               # copy to /Applications, add to Login Items, launch
+./scripts/install-app.sh --uninstall   # remove from Login Items and delete
 ```
 
-Та же диагностика текстом, без GUI:
+Building needs `python3` from python.org (universal2) for py2app. After
+changing the code, rebuild and reinstall: the app does not read the source tree.
+
+On first launch macOS asks for two permissions: control of "System Events" (to
+add the login item) and **Local Network** access. Local Network is required:
+without it the router probe always reports "host unreachable". If you denied
+it, go to System Settings → Privacy & Security → Local Network → LagSonar.
+
+Transitions between states are logged with the full layer breakdown to
+`~/Library/Logs/lag-sonar.log`.
+
+### From source
+
+Requires Python 3 with PyObjC:
 
 ```bash
-python3 -m lag_sonar.cli           # один замер
-python3 -m lag_sonar.cli --watch   # непрерывно
+python3 -c "import AppKit" || pip3 install pyobjc-framework-Cocoa
+python3 -m lag_sonar             # the menu bar icon
+python3 -m lag_sonar.cli         # one measurement in the terminal
+python3 -m lag_sonar.cli --watch # keep measuring
 ```
 
 ```
 ◎ Claude отвечает медленно: 3.6 с
   сеть в порядке · Claude тормозит
 
-  ✓ Wi-Fi / кабель           en0 · 192.168.0.169
-  ✓ Роутер                   192.168.0.1 · 4 мс
-  ✓ Интернет напрямую        75 мс
-  ✓ VPN · MacBook-AmneziaWG  3.3 с (+3225 мс к прямому)
-  ✓ DNS                      5 мс
-  ✓ Claude API               3.6 с · HTTP 401 · 9 с назад
-  ✓ Статус Anthropic         All Systems Operational
+  ✓ Wi-Fi / кабель     en0 · 192.168.0.10
+  ✓ Роутер             192.168.0.1 · 4 мс
+  ✓ Интернет напрямую  75 мс
+  ✓ VPN · AmneziaWG    3.3 с (+3225 мс к прямому)
+  ✓ DNS                5 мс
+  ✓ Claude API         3.6 с · HTTP 401 · 9 с назад
+  ✓ Статус Anthropic   All Systems Operational
 
 ◎ Antigravity отвечает нормально
-  сеть в порядке · Antigravity отвечает
-
-  ✓ Wi-Fi / кабель           en0 · 192.168.0.169
-  ✓ Роутер                   192.168.0.1 · 4 мс
-  ✓ Интернет напрямую        75 мс
-  ✓ VPN · MacBook-AmneziaWG  3.3 с (+3225 мс к прямому)
-  ✓ DNS                      5 мс
-  ✓ Antigravity API          278 мс · HTTP 401
+  ...
+  ✓ Antigravity API    278 мс · HTTP 401
 ```
 
-API сервисов опрашиваются реже сети, поэтому их задержка помечается возрастом —
-иначе полуминутной давности цифру можно принять за текущую.
+The CLI exits with code 0 only when both services are healthy, so it works in
+scripts too. For development you can autostart from source with a LaunchAgent
+(`./scripts/install-agent.sh`, `--uninstall` to stop). Do not run it alongside
+the app or you will get two icons. `install-app.sh` removes the agent for you.
 
-## Приложение и автозапуск
-
-Обычный способ пользоваться — собранное приложение `LagSonar.app`. Python
-и PyObjC упакованы внутрь, установленный Python ему не нужен.
+## Development
 
 ```bash
-./scripts/build-app.sh                 # собрать dist/LagSonar.app (~45 МБ)
-./scripts/install-app.sh               # в /Applications + «Объекты входа» + запуск
-./scripts/install-app.sh --uninstall   # убрать из автозапуска и удалить
+python3 -m pytest tests/ -q              # 143 tests, all offline
+python3 scripts/render_icons.py          # contact sheet of every icon in artifacts/
+python3 scripts/render_readme_images.py  # regenerate the pictures in this README
 ```
 
-После правок кода приложение нужно пересобрать и переустановить — оно
-не подхватывает исходники.
-
-При первом запуске macOS спросит два разрешения: управлять «System Events»
-(так добавляется объект входа) и доступ к **локальной сети**. Второе
-обязательно: без него проба роутера всегда отвечает «хост недостижим».
-Если отказали — Системные настройки → Конфиденциальность и безопасность →
-Локальная сеть → LagSonar.
-
-Автозапуск виден и выключается в Системных настройках → Основные →
-Объекты входа.
-
-Для разработки можно запускать из исходников в автозапуске через LaunchAgent
-(`./scripts/install-agent.sh`, `--uninstall` — выключить). Вместе с приложением
-его не ставить: будет два значка. `install-app.sh` снимает агента сам.
-
-Журнал: `~/Library/Logs/lag-sonar.log` — туда пишутся переходы между
-состояниями вместе с раскладом по слоям и задержками.
-
-## Как устроено
-
-Различить «мою» проблему и «их» можно только измеряя обе дорожки сразу.
-Приложение щупает сеть двумя путями одновременно:
-
-- **мимо туннеля** — сокет привязывается к физическому интерфейсу
-  (`IP_BOUND_IF`), так проверяется провайдер;
-- **по обычному маршруту** — так проверяется VPN. Включён ли он, решает
-  маршрут к проверочному адресу (`route get 1.1.1.1`), а не маршрут
-  по умолчанию: wg-quick и OpenVPN заворачивают трафик маршрутами
-  `0/1` + `128/1` и оставляют маршрут по умолчанию на Wi-Fi.
-
-| прямой канал | через VPN | вывод |
-|---|---|---|
-| ок | ок | сеть в порядке |
-| ок | нет | VPN или роутер на пути к нему |
-| нет | нет | виноват провайдер или роутер |
-
-Обе дорожки идут через один роутер, поэтому строка «ок | нет» не отличает VPN от роутера.
-Проверить можно так: тот же замер через другую сеть (например, хотспот телефона). Если там VPN работает, виноват роутер.
-
-Две вещи, без которых диагностика врала бы:
-
-1. **Пробы доводятся до TLS-рукопожатия, а не до `connect()`.** VPN-клиент
-   подтверждает TCP-соединение локально: на мёртвом туннеле `connect()`
-   возвращается за 0,4 мс, изображая рабочую сеть.
-
-2. **Проба API различает коды ответа.** Запрос без ключа даёт `401`, если
-   API доступен, и `403`, если нас режут по региону. Первое — норма, второе —
-   повод включить VPN.
-
-### Antigravity
-
-Antigravity ходит на `daily-cloudcode-pa.googleapis.com` — туда же идёт
-и Claude Opus внутри `agy`, а не на `api.anthropic.com`. Проба —
-`POST /v1internal:loadCodeAssist` без ключа, норма — `401` за ~300 мс.
-
-Google без ключа региональную блокировку не выдаёт: через VPN и мимо него
-ответ одинаковый. Поэтому блокировку Antigravity видно по Claude: если Anthropic
-ответил `403`, Antigravity тоже считается заблокированным — в меню с пометкой
-«видно по Claude». Статус-страницы у Antigravity нет.
-
-Смена значка требует двух совпавших замеров подряд: на реальном канале
-задержка гуляет от 450 мс до таймаута, и без этого значок мигал бы непрерывно.
-
-### Модули
-
 ```
-config.py     интервалы, таймауты, пороги, список сервисов — всё настраиваемое в одном месте
-netinfo.py    топология: физический интерфейс, шлюз, активен ли VPN
-probes.py     сетевые пробы, каждая со своим таймаутом
-diagnosis.py  чистая функция: пробы → вердикт. Без ввода-вывода
-icon.py       отрисовка значка по паре состояний. Без сети
-menu.py       выпадающее меню
-runner.py     расписание опроса и гистерезис, вердикт на каждый сервис
-app.py        NSStatusItem, таймер, пул потоков
-cli.py        тот же вердикт в терминал
+config.py     intervals, timeouts, thresholds and the list of services
+netinfo.py    topology: physical interface, gateway, is a VPN on
+probes.py     network probes, each with a hard timeout, never raising
+diagnosis.py  pure function: probes → verdict for one service, no I/O
+icon.py       draws the icon from the states, no network
+menu.py       the dropdown and the copyable report
+runner.py     polling schedule, cache and per-service hysteresis
+app.py        NSStatusItem, timer, background measuring thread
+cli.py        the same verdicts in a terminal
 ```
 
-## Разработка
+Design notes, in Russian: [the original design](docs/superpowers/specs/2026-09-30-lag-sonar-design.md)
+and [any VPN + Antigravity](docs/superpowers/specs/2026-12-16-any-vpn-and-antigravity-design.md).
 
-```bash
-python3 -m pytest tests/ -q          # 142 теста, все офлайн
-python3 scripts/render_icons.py      # контрольный лист значков в artifacts/
-```
+## Changelog
 
-Дизайн и обоснование решений: [`docs/superpowers/specs/2026-09-30-lag-sonar-design.md`](docs/superpowers/specs/2026-09-30-lag-sonar-design.md),
-любой VPN и Antigravity — [`docs/superpowers/specs/2026-12-16-any-vpn-and-antigravity-design.md`](docs/superpowers/specs/2026-12-16-any-vpn-and-antigravity-design.md).
+### December 2026: any VPN, Antigravity, one split icon
+
+- **Works with any VPN client.** lag-sonar used to look at the default route
+  only, which missed clients that route traffic through `0/1` + `128/1` and
+  leave the default route on Wi-Fi. It now follows the route to the probe
+  address itself.
+- **Antigravity support.** A second service, described as data next to Claude:
+  its own API probe, its own verdict, and its own hysteresis, so a flaky
+  Antigravity never makes the Claude part of the icon blink.
+- **One icon for both services.** Two separate icons took too much room in the
+  menu bar. The core now splits into halves only when the services disagree,
+  and the familiar shapes stay for the common cases. The menu lists the network
+  once, then every service.
+- **Incidents stay visible.** An Anthropic incident is drawn as a red "!" in
+  Claude's half instead of a red semicircle.
+- **Clearer wording.** When only the tunnel fails, the menu blames "the VPN or
+  the router", because the probes cannot tell them apart.
+
+### October 2026: a real app
+
+- Packaged as a standalone `LagSonar.app` with a Login Items installer.
+- Transitions are logged with the full layer breakdown; the network is polled
+  every 2 s, since Claude's lags last only 10–30 s.
+
+### September 2026: first version
+
+- Layered diagnosis (link, router, ISP, VPN, DNS, Claude API, status page), the
+  ring-and-core menu bar icon, the CLI, and an offline test suite.
