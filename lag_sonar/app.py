@@ -25,13 +25,16 @@ from AppKit import (
     NSVariableStatusItemLength,
     NSWorkspace,
 )
-from Foundation import NSObject, NSTimer
+from Foundation import NSObject, NSTimer, NSUserDefaults
 from PyObjCTools import AppHelper
 
-from . import __version__, config, icon, menu as menu_module
+from . import __version__, config, i18n, icon, menu as menu_module
 from .runner import UNMEASURED, Monitor
 
 log = logging.getLogger("lag_sonar")
+
+# Ключ в NSUserDefaults приложения: "ru" или "en".
+LANGUAGE_KEY = "language"
 
 
 def _setup_logging() -> None:
@@ -167,6 +170,14 @@ class LagSonarController(NSObject):
             menu_module.report_text(list(self._verdicts.values())), NSPasteboardTypeString
         )
 
+    def setLanguage_(self, sender) -> None:
+        code = sender.representedObject()
+        i18n.set_lang(code)
+        NSUserDefaults.standardUserDefaults().setObject_forKey_(code, LANGUAGE_KEY)
+        self._show()
+        # Строки на прежнем языке уже лежат в вердиктах — заменяем их свежим замером.
+        self._start_cycle()
+
     def quit_(self, _sender) -> None:
         NSApplication.sharedApplication().terminate_(self)
 
@@ -188,6 +199,8 @@ def main(argv: list[str] | None = None) -> int:
     _use_system_certs()
     _setup_logging()
     log.info("lag-sonar %s запускается", __version__)
+    saved = NSUserDefaults.standardUserDefaults().stringForKey_(LANGUAGE_KEY)
+    i18n.set_lang(saved if saved in i18n.LANGS else i18n.system_lang())
 
     app = NSApplication.sharedApplication()
     # Accessory: без значка в Dock и без окна — только menu bar.

@@ -15,6 +15,7 @@ from AppKit import (
 )
 from Foundation import NSMutableDictionary
 
+from . import i18n
 from .i18n import tr
 from .model import DetailRow, Verdict
 
@@ -49,7 +50,8 @@ def _rows(verdicts: list[Verdict]) -> list[DetailRow]:
 def build(verdicts: list[Verdict], target, *, version: str = "") -> NSMenu:
     """Собрать меню по вердиктам всех сервисов.
 
-    `target` — объект, у которого есть методы `refresh:`, `copyReport:` и `quit:`.
+    `target` — объект, у которого есть методы `refresh:`, `copyReport:`,
+    `setLanguage:` и `quit:`.
     """
     menu = NSMenu.alloc().init()
     menu.setAutoenablesItems_(False)
@@ -82,6 +84,18 @@ def build(verdicts: list[Verdict], target, *, version: str = "") -> NSMenu:
     )
     copy_item.setTarget_(target)
     menu.addItem_(copy_item)
+
+    # Название двуязычное: подменю должно находиться на любом из языков.
+    language = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_("Язык / Language", None, "")
+    choices = NSMenu.alloc().init()
+    for code, name in (("ru", "Русский"), ("en", "English")):
+        item = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(name, "setLanguage:", "")
+        item.setTarget_(target)
+        item.setRepresentedObject_(code)
+        item.setState_(1 if code == i18n.lang() else 0)  # NSControlStateValueOn / Off
+        choices.addItem_(item)
+    language.setSubmenu_(choices)
+    menu.addItem_(language)
 
     menu.addItem_(NSMenuItem.separatorItem())
 
